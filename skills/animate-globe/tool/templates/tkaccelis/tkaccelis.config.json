@@ -1,0 +1,131 @@
+{
+  "version": 2,
+  "theme": "custom",
+  "meta": {
+    "name": "tkaccelis",
+    "savedAt": "2026-12-09T11:53:40.641Z"
+  },
+  "globe": {
+    "preview": true,
+    "scale": 0.57,
+    "fit": "cover",
+    "offsetX": 0,
+    "offsetY": 0.18,
+    "latitude": 41.39,
+    "longitude": 169.39,
+    "grid": false,
+    "gridWidth": 1,
+    "backgroundTransparent": false,
+    "gridBack": 0.74,
+    "backside": 0.15
+  },
+  "container": {
+    "width": "responsive",
+    "widthPx": 960,
+    "height": "responsive",
+    "aspect": 1.7778,
+    "heightPx": 600,
+    "position": "fixed",
+    "x": 350,
+    "y": 400,
+    "radius": 0
+  },
+  "ocean": {
+    "mode": "glass",
+    "opacity": 0.9,
+    "blur": 0.35,
+    "edge": 0.39
+  },
+  "interaction": {
+    "direction": 1,
+    "speed": 0.3,
+    "smoothing": 1,
+    "dragSpeed": 0.5,
+    "onHover": "rotate"
+  },
+  "land": {
+    "style": "halftone",
+    "density": 0.93,
+    "detail": 0.68,
+    "dotSize": 0.4,
+    "outline": false,
+    "outlineWidth": 1,
+    "halftoneSource": "view",
+    "halftoneScale": 0.6,
+    "hexGap": 0.14,
+    "hatchAngle": 35,
+    "lineWidth": 1,
+    "contourRelief": 0.35,
+    "fillMode": "solid",
+    "glassOpacity": 0.5,
+    "glassBlur": 0.4
+  },
+  "markers": {
+    "show": false,
+    "count": 8,
+    "source": "cities",
+    "size": 1,
+    "pulse": true,
+    "seed": 1
+  },
+  "arcs": {
+    "enabled": true,
+    "count": 8,
+    "speed": 1,
+    "height": 0.43,
+    "width": 1.5,
+    "trail": 0.45,
+    "path": 0.12,
+    "endpoint": "pulse",
+    "source": "cities",
+    "loop": true
+  },
+  "light": {
+    "enabled": true,
+    "mode": "manual",
+    "azimuth": 73,
+    "elevation": 23,
+    "intensity": 1,
+    "ambient": 0.07,
+    "softness": 0.25,
+    "sheen": false,
+    "cityLights": true,
+    "now": true,
+    "date": "",
+    "clock": "",
+    "zone": "local",
+    "animate": true,
+    "duration": 24,
+    "direction": 1,
+    "loop": true,
+    "lock": false,
+    "colorMode": "solid",
+    "gradient": "aurora",
+    "shadowMode": "flat",
+    "shadowGradient": "twilight"
+  },
+  "atmosphere": {
+    "enabled": true,
+    "intensity": 0.31,
+    "thickness": 0.55,
+    "softness": 1,
+    "gradient": false,
+    "underGlow": true,
+    "respectSun": false
+  },
+  "colors": {
+    "background": "#040606",
+    "ocean": "#040606",
+    "dots": "#054742",
+    "fill": "#054742",
+    "outline": "#0B7F6B",
+    "grid": "#134A55",
+    "markers": "#4AFB86",
+    "arcStart": "#FFFFFF",
+    "arcEnd": "#4AFB86",
+    "glow": "#8BFEB3",
+    "glowInner": "#B8F8FF",
+    "light": "#FFF5EB",
+    "cityLights": "#FFE08A"
+  }
+}

@@ -1,0 +1,21 @@
+[
+  {
+    "id": "tkaccelis",
+    "name": "tkaccelis",
+    "colors": {
+      "background": "#040606",
+      "ocean": "#040606",
+      "dots": "#054742",
+      "fill": "#054742",
+      "outline": "#0B7F6B",
+      "grid": "#134A55",
+      "markers": "#4AFB86",
+      "arcStart": "#FFFFFF",
+      "arcEnd": "#4AFB86",
+      "glow": "#8BFEB3",
+      "glowInner": "#B8F8FF",
+      "light": "#FFF5EB",
+      "cityLights": "#FFE08A"
+    }
+  }
+]

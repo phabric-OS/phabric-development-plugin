@@ -1,0 +1,22 @@
+{
+  "name": "pdp",
+  "version": "0.14.0",
+  "description": "Phabric Development Plugin: skills for application development.",
+  "author": { "name": "Phabric" },
+  "homepage": "https://github.com/phabric-OS/phabric-development-plugin",
+  "repository": "https://github.com/phabric-OS/phabric-development-plugin",
+  "agents": [
+    "./agents/user-guide-auditor/user-guide-auditor.md",
+    "./agents/section-508-compliance/section-508-coordinator.md",
+    "./agents/section-508-compliance/section-508-unit-test.md",
+    "./agents/section-508-compliance/1-3-adaptable.md",
+    "./agents/section-508-compliance/1-4-distinguishable.md",
+    "./agents/section-508-compliance/2-4-navigable.md",
+    "./agents/section-508-compliance/2-5-input-modalities.md"
+  ],
+  "skills": [
+    "./skills/",
+    "./skills/section-508-compliance/",
+    "./skills/section-508-compliance-unit-test/"
+  ]
+}
