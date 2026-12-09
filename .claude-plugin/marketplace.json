@@ -1,0 +1,12 @@
+{
+  "name": "phabric-development-plugin",
+  "owner": { "name": "Phabric" },
+  "description": "Phabric Development Plugin for Claude Code.",
+  "plugins": [
+    {
+      "name": "pdp",
+      "source": "./",
+      "description": "Phabric Development Plugin: skills for application development."
+    }
+  ]
+}

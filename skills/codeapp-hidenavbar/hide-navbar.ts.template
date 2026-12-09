@@ -1,0 +1,131 @@
+/**
+ * Force the Power Apps player to draw itself without its navigation bar.
+ *
+ * `hidenavbar=true` is a *player* parameter. This bundle runs one frame down
+ * from the player — the SDK bridge talks to `window.parent` over postMessage —
+ * so nothing we do to our own `location` reaches the URL that decides whether
+ * the nav bar is painted. The only lever from in here is to navigate the frame
+ * above us to the same app with the parameter appended, which the player then
+ * honours for the rest of the session.
+ *
+ * That is a blunt instrument: it is a full reload of the player, and getting
+ * the URL wrong strands the user on a 404 with no way back. Every branch below
+ * therefore fails *closed* — a nav bar that stays visible is a cosmetic
+ * complaint, and any of these guards tripping means we could not establish
+ * where we are with certainty:
+ *
+ *   - dev builds never redirect, or Local Play would throw you out of
+ *     `localhost:3000` and into the deployed app the first time you loaded it;
+ *   - we act only when our parent *is* the top document. When the player is
+ *     itself embedded — a SharePoint page, a Teams tab — `window.top` is that
+ *     host page, and navigating it would yank the user clean out of SharePoint;
+ *   - the player's origin comes from `document.referrer`, never from a
+ *     hard-coded hostname. This tenant is UsGovDod today; the same bundle in a
+ *     different cloud would otherwise redirect to a host that does not serve it;
+ *   - one attempt per tab, recorded before the attempt is made. `hidenavbar` is
+ *     a reserved player parameter and may be consumed rather than echoed back
+ *     into `IAppContext.queryParams`, so "did the parameter survive?" is not a
+ *     reliable stop condition. Without the flag this loops forever.
+ */
+
+import { getContext } from "@microsoft/power-apps/app";
+
+/**
+ * Set *before* the redirect is issued, not after, so a reload that races the
+ * write still finds it. Scoped to the tab: a fresh tab is a fresh chance for a
+ * link that already carried the parameter.
+ */
+const ATTEMPTED_KEY = "dcma.hidenavbar.attempted";
+
+export interface PlayerFrame {
+  /** `document.referrer` — the parent frame's URL, or its origin alone when the player is cross-origin. */
+  referrer: string;
+  environmentId: string;
+  appId: string;
+  /** `IAppContext.queryParams`: the player's own query string as the host reported it. */
+  queryParams: Record<string, string>;
+}
+
+/**
+ * Where the player should be sent, or `null` if it should be left alone.
+ *
+ * Pure and exported so the decision can be exercised without a browser — see
+ * the esbuild recipe in CLAUDE.md.
+ *
+ * The path is taken from the referrer when the browser gave us a full one
+ * (same-origin player) and synthesised from the ids otherwise, which is the
+ * usual case: a cross-origin referrer is trimmed to its origin under the
+ * default `strict-origin-when-cross-origin` policy. Both the referrer's
+ * surviving parameters and the host-reported ones are carried over, because
+ * between them they hold `tenantId` and anything else the launch link set.
+ */
+export function playerUrlWithNavBarHidden({
+  referrer,
+  environmentId,
+  appId,
+  queryParams,
+}: PlayerFrame): string | null {
+  if ((queryParams?.hidenavbar ?? "").toLowerCase() === "true") return null;
+
+  let parent: URL;
+  try {
+    parent = new URL(referrer);
+  } catch {
+    return null; // no referrer: we cannot name the player, so we do not guess
+  }
+  if (parent.protocol !== "https:") return null;
+
+  const path = parent.pathname.includes("/play/")
+    ? parent.pathname
+    : environmentId && appId
+      ? `/play/e/${environmentId}/a/${appId}`
+      : "";
+  if (!path) return null;
+
+  const target = new URL(path, parent.origin);
+  for (const [key, value] of parent.searchParams) target.searchParams.set(key, value);
+  for (const [key, value] of Object.entries(queryParams ?? {})) {
+    target.searchParams.set(key, value);
+  }
+  target.searchParams.set("hidenavbar", "true");
+
+  return target.toString();
+}
+
+/**
+ * Fire-and-forget: called for its side effect during boot, never awaited.
+ *
+ * Awaiting it would put a postMessage round-trip in front of first paint for
+ * every load, including the overwhelming majority that have nothing to do.
+ */
+export function forceHideNavBar(): void {
+  if (import.meta.env.DEV) return;
+
+  const top = window.top;
+  if (!top || top === window.self) return; // not hosted — nothing above us
+  if (window.parent !== top) return; // player is embedded; that host page is not ours to move
+
+  try {
+    if (sessionStorage.getItem(ATTEMPTED_KEY) === "1") return;
+    sessionStorage.setItem(ATTEMPTED_KEY, "1");
+  } catch {
+    return; // no storage means no loop guard, and a loop is worse than a nav bar
+  }
+
+  getContext()
+    .then(({ app }) => {
+      const url = playerUrlWithNavBarHidden({
+        referrer: document.referrer,
+        environmentId: app.environmentId,
+        appId: app.appId,
+        queryParams: app.queryParams ?? {},
+      });
+      // `replace`, not `assign`: the parameter-less URL should not become a
+      // back-button destination. Both are legal cross-origin; the call is a
+      // no-op if the frame is sandboxed without `allow-top-navigation`.
+      if (url) top.location.replace(url);
+    })
+    .catch(() => {
+      // The host was not ready, or would not say where it is. Leave the bar.
+    });
+}
