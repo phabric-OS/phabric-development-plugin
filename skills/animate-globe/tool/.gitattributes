@@ -1,0 +1,3 @@
+# The engine size budget and the dist build test measure exact characters: keep LF everywhere.
+* text=auto eol=lf
+*.png binary

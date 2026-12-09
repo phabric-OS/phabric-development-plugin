@@ -1,0 +1,655 @@
+/* ============================================================================
+   The User Guide. Tokens only, so dark mode follows the design system.
+   Text-on-ground pairs declared here must be measured by the host app's contrast
+   check, if it has one; adding a pair means adding it there.
+   ============================================================================ */
+
+.ug-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+/* ---- Search ---- */
+/* In the panel header, right-aligned beside the close button (SlidePanel's actions). */
+.ug-search {
+  width: min(280px, 40vw);
+  box-sizing: border-box;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-body-sm);
+}
+.ug-search:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 1px;
+}
+
+.ug-results {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.ug-result {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ug-result:hover {
+  border-color: var(--border-strong);
+}
+.ug-result-title {
+  font-weight: var(--fw-semibold);
+}
+.ug-result-path,
+.ug-result-snippet {
+  font-size: var(--fs-body-sm);
+  color: var(--text-muted);
+}
+.ug-empty {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+/* ---- Page and topic switchers: the Workbench view tabs' look ---- */
+.ug-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  border-bottom: 1px solid var(--border);
+}
+.ug-switch-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  background: none;
+  font: inherit;
+  font-size: var(--fs-body-sm);
+  font-weight: var(--fw-bold);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.ug-switch-item:hover {
+  color: var(--text);
+}
+.ug-switch-item[aria-current='true'] {
+  /* --text rather than --brand: brand-green text all but vanishes on the dark theme's
+     surface. The underline keeps the brand colour. */
+  color: var(--text);
+  border-bottom-color: var(--brand);
+}
+.ug-switch-topics .ug-switch-item {
+  font-weight: var(--fw-medium);
+}
+.ug-tag {
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-sunken);
+  color: var(--text-secondary);
+  font-size: var(--fs-overline);
+  font-weight: var(--fw-bold);
+  letter-spacing: 0.02em;
+}
+
+/* ---- Topic ---- */
+.ug-topic {
+  min-width: 0;
+}
+.ug-topic-title {
+  margin: 0 0 var(--space-2);
+  font-size: var(--fs-h3);
+  color: var(--text);
+}
+/* Focused by Next Section / Next Page, so reading resumes at the top. */
+.ug-topic-title:focus {
+  outline: none;
+}
+.ug-topic-title:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+.ug-topic-summary {
+  margin: 0 0 var(--space-4);
+  color: var(--text-secondary);
+}
+
+.ug-contents {
+  margin: 0 0 var(--space-5);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+}
+.ug-contents summary {
+  cursor: pointer;
+  font-weight: var(--fw-semibold);
+  color: var(--text);
+}
+.ug-contents-list {
+  margin: var(--space-2) 0 0;
+  padding-left: var(--space-5);
+}
+.ug-contents-list .ug-contents-list {
+  margin-top: 0;
+}
+.ug-contents-link {
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--fs-body-sm);
+  /* --text, not --text-link: the link green measures 4.02:1 on the sunken box. */
+  color: var(--text);
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.ug-contents-link:hover {
+  text-decoration-color: currentColor;
+}
+
+/* ---- Sections ---- */
+.ug-section {
+  min-width: 0;
+}
+.ug-depth-0 + .ug-depth-0 {
+  margin-top: var(--space-7);
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--border);
+}
+.ug-depth-1 {
+  margin-top: var(--space-5);
+}
+.ug-heading {
+  margin: 0 0 var(--space-3);
+  color: var(--text);
+  scroll-margin-top: var(--space-4);
+  border-radius: var(--radius-sm);
+}
+h3.ug-heading {
+  font-size: var(--fs-h4);
+}
+h4.ug-heading {
+  font-size: var(--fs-body);
+}
+.ug-heading:focus {
+  outline: none;
+}
+.ug-heading:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+/* ---- Next Section / Next Page, at the foot of a topic ---- */
+.ug-next-nav {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--space-7);
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--border);
+}
+.ug-next {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  max-width: 100%;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: right;
+  cursor: pointer;
+}
+.ug-next:hover {
+  border-color: var(--border-strong);
+}
+.ug-next:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 1px;
+}
+.ug-next-label {
+  font-weight: var(--fw-semibold);
+}
+.ug-next-label::after {
+  content: ' \2192';
+}
+.ug-next-title {
+  font-size: var(--fs-body-sm);
+  color: var(--text-muted);
+}
+
+/* The section a (?) or a contents link just landed on, briefly. */
+.ug-flash {
+  background: var(--color-primary-soft);
+  transition: background 1.2s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ug-flash {
+    transition: none;
+  }
+}
+
+.ug-p {
+  margin: 0 0 var(--space-3);
+  color: var(--text);
+  line-height: 1.55;
+}
+
+.ug-steps {
+  margin: 0 0 var(--space-3);
+  padding-left: var(--space-6);
+  color: var(--text);
+  line-height: 1.55;
+}
+.ug-steps li + li {
+  margin-top: var(--space-1);
+}
+
+.ug-note {
+  margin: 0 0 var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  /* A hairline all round in the note's tone, not a thick left stripe: the soft ground
+     already says "aside", and the tone colour only needs to name which kind. */
+  border: 1px solid;
+  border-radius: var(--radius-md);
+}
+.ug-note-title,
+.ug-note-text {
+  margin: 0;
+  line-height: 1.5;
+}
+.ug-note-title {
+  font-weight: var(--fw-bold);
+}
+.ug-note-info {
+  background: var(--color-info-soft);
+  border-color: var(--color-info);
+  color: var(--color-info-ink);
+}
+.ug-note-tip {
+  background: var(--color-success-soft);
+  border-color: var(--color-success);
+  color: var(--color-success-ink);
+}
+.ug-note-warning {
+  background: var(--color-warning-soft);
+  border-color: var(--color-warning);
+  color: var(--color-warning-ink);
+}
+
+.ug-table-wrap {
+  margin: 0 0 var(--space-3);
+  overflow-x: auto;
+}
+.ug-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-body-sm);
+}
+.ug-table th,
+.ug-table td {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+  color: var(--text);
+}
+.ug-table th {
+  background: var(--surface-sunken);
+  font-weight: var(--fw-semibold);
+}
+
+.ug-terms {
+  margin: 0 0 var(--space-3);
+}
+.ug-term + .ug-term {
+  margin-top: var(--space-3);
+}
+.ug-terms dt {
+  font-weight: var(--fw-bold);
+  color: var(--text);
+}
+.ug-terms dd {
+  margin: 2px 0 0;
+  color: var(--text);
+  line-height: 1.5;
+}
+
+/* An on-screen label, quoted: reads as the control it names. */
+.ug-ui {
+  padding: 0 5px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xs);
+  background: var(--surface-sunken);
+  color: var(--text);
+  font-size: 0.92em;
+  font-weight: var(--fw-semibold);
+  white-space: nowrap;
+}
+
+/* A callout number in running text — the same badge the diagram's pin wears. */
+.ug-pinref {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  margin: 0 2px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  border-radius: var(--radius-pill);
+  background: var(--brand);
+  /* --white, not --text-on-inverse: --brand is the same green in both themes (as on
+     the sidebar), while --text-on-inverse turns near-black in dark mode. */
+  color: var(--white);
+  font-size: var(--fs-overline);
+  font-weight: var(--fw-bold);
+  vertical-align: 1px;
+}
+
+/* ---- Diagrams ---- */
+.ug-diagram {
+  margin: 0 0 var(--space-4);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+.ug-diagram svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  font-family: inherit;
+}
+.ug-d-surface {
+  fill: var(--surface);
+  stroke: var(--border);
+}
+.ug-d-sunken {
+  fill: var(--surface-sunken);
+  stroke: var(--border);
+}
+.ug-d-accent {
+  fill: var(--accent);
+}
+.ug-d-brand {
+  fill: var(--brand);
+}
+/* The page behind a slide-out, dimmed. */
+.ug-d-scrim {
+  fill: var(--surface-sunken);
+  opacity: 0.6;
+}
+.ug-d-button,
+.ug-d-input {
+  fill: var(--surface);
+  stroke: var(--border-strong);
+}
+.ug-d-amber {
+  fill: var(--color-warning-soft);
+  stroke: var(--color-warning);
+}
+.ug-d-bar {
+  fill: var(--border);
+}
+.ug-d-current {
+  fill: var(--brand);
+}
+.ug-d-rule {
+  stroke: var(--border);
+}
+.ug-d-arrow {
+  fill: none;
+  stroke: var(--text-muted);
+  stroke-width: 1.5;
+}
+.ug-d-arrowhead {
+  fill: var(--text-muted);
+}
+.ug-d-t {
+  fill: var(--text);
+}
+.ug-d-t-muted {
+  fill: var(--text-muted);
+}
+.ug-d-t-onBrand {
+  fill: var(--white);
+}
+.ug-d-t-onAccent {
+  fill: var(--brand);
+}
+.ug-d-t-warning {
+  fill: var(--color-warning-ink);
+}
+.ug-d-t-bold {
+  font-weight: var(--fw-bold);
+}
+.ug-d-t-semibold {
+  font-weight: var(--fw-semibold);
+}
+.ug-d-t-caps {
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+/* Pins: the brand badge, ringed in the surface colour so it lifts off whatever it
+   overlaps. */
+.ug-pin circle {
+  fill: var(--brand);
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+.ug-pin text {
+  fill: var(--white);
+  font-size: 11px;
+  font-weight: var(--fw-bold);
+}
+.ug-pin-line {
+  stroke: var(--brand);
+  stroke-width: 1.5;
+  stroke-dasharray: 3 2;
+}
+
+.ug-legend {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--space-1) var(--space-4);
+  margin: var(--space-3) 0 0;
+  padding: var(--space-3) 0 0;
+  border-top: 1px solid var(--border);
+  list-style: none;
+  font-size: var(--fs-body-sm);
+  color: var(--text);
+}
+.ug-legend-link,
+.ug-legend-item {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: 2px 0;
+  color: var(--text);
+  text-align: left;
+}
+.ug-legend-link {
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+.ug-legend-link > span:last-child {
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 3px;
+}
+.ug-legend-link:hover > span:last-child {
+  text-decoration-color: currentColor;
+}
+.ug-legend .ug-pinref {
+  margin: 1px 0 0;
+  flex: none;
+}
+
+.ug-caption {
+  margin: calc(-1 * var(--space-2)) 0 var(--space-4);
+  font-size: var(--fs-body-sm);
+  color: var(--text-secondary);
+}
+
+/* ---- The (?) beside a heading ---- */
+.ug-help {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.ug-help:hover {
+  color: var(--text);
+  background: var(--surface-sunken);
+}
+.ug-help:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 1px;
+}
+
+/* Read by screen readers, not drawn. */
+.ug-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ============================================================================
+   The slide-out itself (SlidePanel.tsx). The design system's portal.css supplies
+   `.drawer`, `.drawer-scrim`, `.drawer-head/-body/-foot`; these are the overrides
+   the reference app found load-bearing. Doubled selectors, not source order, so
+   bundler stylesheet order cannot flip them.
+   ============================================================================ */
+
+/* 1. STACKING: clear every overlay the design system ships (modal 70, toast 80,
+      overlay 200, DataTable popups 300). */
+.drawer-scrim.ug-panel-scrim {
+  z-index: 400;
+}
+
+/* 2. EXIT DURATION: the unmount is timed to --dur-panel-out, so the slide-out runs
+      at that token or it is cut off. */
+.drawer.ug-panel:not(.open) {
+  transition-duration: var(--dur-panel-out);
+}
+
+/* 3. WIDTH. The guide is `width="half"`: half the viewport, with a floor so a small
+      window does not crush tables and diagrams. `max-width` is restated because
+      `.drawer` caps at 92vw, which would clamp the floor back down. */
+.drawer.ug-panel-wide {
+  width: 75vw;
+  min-width: min(640px, 100vw);
+  max-width: 100vw;
+}
+.drawer.ug-panel-half {
+  width: 50vw;
+  min-width: min(560px, 100vw);
+  max-width: 100vw;
+}
+
+.ug-panel-titles {
+  flex: 1;
+  min-width: 0;
+}
+.ug-panel-title {
+  margin: 0;
+  font-size: var(--fs-h4);
+  font-weight: var(--fw-bold);
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+.ug-panel-desc {
+  margin: 5px 0 0;
+  font-size: var(--fs-body-sm);
+  color: var(--text-secondary);
+  line-height: var(--lh-normal);
+}
+/* Header actions (the guide's search box) sit beside the close button. */
+.ug-panel-actions {
+  flex: none;
+  margin-left: auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+}
+.ug-panel-actions ~ .ug-panel-x {
+  margin-left: 0;
+}
+.ug-panel-x {
+  flex: none;
+  margin-left: auto;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  color: var(--text-muted);
+  padding: 5px;
+  border-radius: var(--radius-sm);
+  display: grid;
+  place-items: center;
+}
+.ug-panel-x:hover {
+  background: var(--surface-sunken);
+  color: var(--text);
+}
+.ug-panel-foot {
+  justify-content: flex-end;
+}
+
+/* ---- The topbar button's placement: far right of the top navbar ---- */
+.ug-topbar-action {
+  margin-left: auto;
+  flex: none;
+}
+
+/* ---- A heading with its (?) beside it. The (?) is the heading's SIBLING. ---- */
+.ug-heading-help {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ug-heading-help > :is(h1, h2, h3, h4, h5, h6) {
+  margin: 0;
+}
