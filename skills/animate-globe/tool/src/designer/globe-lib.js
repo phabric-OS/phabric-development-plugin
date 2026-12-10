@@ -162,11 +162,15 @@ async function joinLogos(data, read) {
 }
 
 /* ---- timeline: intros and the drawer's helpers (spec 10.4, 10.5) ---- */
+// The styles a draw keyframe can have (the engine's draw module holds the ids), and each one's intro: [seconds, ease].
+const DRAW_STYLES = [['line', 'Single line'], ['spiral', 'Spiral'], ['stipple', 'Stipple'], ['sweep', 'Sweep'], ['poles', 'Pole to pole'], ['ripple', 'Ripple'], ['scatter', 'Scatter']];
+const DRAW_INTROS = { line: [4, 'easeInOut'], spiral: [3, 'easeInOut'], stipple: [3, 'easeOut'], sweep: [2.5, 'easeInOut'], poles: [2.5, 'easeInOut'], ripple: [2.5, 'easeOut'], scatter: [2.5, 'linear'] };
+const drawIntroId = style => 'draw' + style[0].toUpperCase() + style.slice(1);
 const INTROS = [['fade', 'Fade in'], ['zoomIn', 'Zoom in'], ['zoomOut', 'Zoom out'], ['slideLeft', 'Slide in left'], ['slideRight', 'Slide in right'],
   ['slideTop', 'Slide in top'], ['slideBottom', 'Slide in bottom'], ['rise', 'Rise'], ['spinUp', 'Spin up'], ['drawOn', 'Draw on'], ['sunrise', 'Sunrise sweep'],
-  ['flyTo', 'Fly to'], ['arcBurst', 'Arc burst']].map(i => ({ id: i[0], name: i[1] }));
+  ['flyTo', 'Fly to'], ['arcBurst', 'Arc burst']].concat(DRAW_STYLES.map(s => [drawIntroId(s[0]), 'Draw: ' + s[1]])).map(i => ({ id: i[0], name: i[1] }));
 const KEYFRAME_NAMES = { zoom: 'Zoom', position: 'Position', rotation: 'Rotation', flyTo: 'Fly to', rotationSpeed: 'Rotation speed', opacity: 'Opacity', light: 'Light',
-  atmosphere: 'Atmosphere', landReveal: 'Land reveal', landStyle: 'Land style', theme: 'Theme', arcs: 'Arcs', markers: 'Markers',
+  atmosphere: 'Atmosphere', landReveal: 'Land reveal', draw: 'Draw', landStyle: 'Land style', theme: 'Theme', arcs: 'Arcs', markers: 'Markers',
   overlayBegin: 'Begin', overlayPause: 'Pause', overlayStop: 'Stop', overlayFadeIn: 'Fade in', overlayFadeOut: 'Fade out' };
 // The + Keyframe menu. Zoom is offered as Zoom in and Zoom out; both make a 'zoom' keyframe, because they drive the
 // same scale (one lane), so a zoom out eases from wherever a zoom in left the globe. factor: the end scale over the start.
@@ -205,6 +209,13 @@ function introKeyframes(id, design) {
   // from beyond the frame's edge: fractions of the box, or pixels when the position is fixed
   const far = fixed ? 1.5 * Math.max(design.container.widthPx, design.container.heightPx) : 3;
   const slide = (axis, sign) => [kf('position', 0, 1.8, 'easeOut', { [axis]: { rel: sign * far } }, { [axis]: D }), fadeIn(0.5)];
+  // Draw: the globe is drawn in one style; the markers come on near the end (85%, on the 0.05 s grid) and the arcs after it.
+  const drawn = DRAW_STYLES.find(s => drawIntroId(s[0]) === id);
+  if (drawn) {
+    const style = drawn[0], dur = DRAW_INTROS[style][0];
+    return [kf('draw', 0, dur, DRAW_INTROS[style][1], { amount: 0, style: style }, { amount: D, style: style }),
+      kf('markers', Math.round(dur * 17) / 20, 0, 'linear', { show: false }, { show: D }), kf('arcs', dur, 0, 'linear', { enabled: false }, { enabled: D })];
+  }
   switch (id) {
     case 'fade': return [fadeIn(1.5)];
     case 'zoomIn': return [kf('zoom', 0, 2, 'easeOut', { scale: { rel: 0.3 } }, { scale: D }), fadeIn(0.6)];
@@ -232,6 +243,14 @@ function applyIntro(config, id) {
   const patch = { timeline: { enabled: all.length > 0, intro: made.length ? id : 'none', keyframes: all } };
   if (id === 'sunrise') patch.light = { enabled: true };             // nothing to sweep with the sun off
   return patch;
+}
+// The keyframes that deleting keyframe `id` removes. A Draw intro's draw keyframe is the intro: the markers and arcs it
+// turns on only finish its drawing, so the whole intro goes with it, as Intro ▾ None would take it, and nothing of it
+// is left behind. Any other keyframe goes alone, a Draw intro's markers and arcs included.
+function keyframesToDelete(timeline, id) {
+  const k = timeline.keyframes.find(x => x.id === id);
+  if (!k) return [];
+  return k.type === 'draw' && k.group === 'intro' ? timeline.keyframes.filter(x => x.group === 'intro') : [k];
 }
 // The drawer's lanes: one per type in use, in the engine's order, then one per overlay that has keyframes.
 function lanes(timeline, overlays) {
@@ -408,5 +427,5 @@ function stripComments(src) {
 
 root.GlobeLib = { stripComments: stripComments, diffConfig: diffConfig, encodeLink: encodeLink, decodeLink: decodeLink, wrapperCss: wrapperCss, slugify: slugify, isDesignerFolder: isDesignerFolder, templateStore: templateStore, serverDir: serverDir,
   stripLogos: stripLogos, splitLogos: splitLogos, joinLogos: joinLogos, templateFiles: templateFiles,
-  INTROS: INTROS, KEYFRAME_NAMES: KEYFRAME_NAMES, KEYFRAME_CHOICES: KEYFRAME_CHOICES, zoomStart: zoomStart, zoomDirection: zoomDirection, keyframeName: keyframeName, introKeyframes: introKeyframes, applyIntro: applyIntro, lanes: lanes, snapTime: snapTime };
+  INTROS: INTROS, DRAW_STYLES: DRAW_STYLES, KEYFRAME_NAMES: KEYFRAME_NAMES, KEYFRAME_CHOICES: KEYFRAME_CHOICES, zoomStart: zoomStart, zoomDirection: zoomDirection, keyframeName: keyframeName, introKeyframes: introKeyframes, applyIntro: applyIntro, keyframesToDelete: keyframesToDelete, lanes: lanes, snapTime: snapTime };
 })(typeof window !== 'undefined' ? window : globalThis);

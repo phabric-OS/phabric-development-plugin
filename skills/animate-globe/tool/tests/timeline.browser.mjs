@@ -507,7 +507,7 @@ Object.assign(checks, {
     eq(shown(card), false, 'card with nothing selected');
     bar(kfOf('zoom').id).click(); await frames(2);
     ok(shown(card), 'no card'); eq(card.querySelector('.kf-title').textContent, 'Keyframe · Zoom in', 'title');
-    ok(card.parentNode.firstElementChild === card, 'the card is not at the top of the panel');
+    ok(!$('panel').contains(card), 'the card is in the side panel');
     for (const l of ['Start', 'Length', 'Easing', 'Scale', 'Relative to design']) ok(rowOf(card, l), 'no ' + l + ' row');
     setNum(rowOf(card, 'Length'), 1.2); await frames(2);
     eq(kfOf('zoom').dur, 1.2, 'dur after an edit');
@@ -542,6 +542,80 @@ Object.assign(checks, {
     eq(conf().interaction.speed, 0.7, 'interaction.speed');
     const inPanel = [...document.querySelectorAll('#panel-body input[type="number"][aria-label="Rotation speed"]')].filter(i => !i.closest('#kf-card'))[0];
     eq(+inPanel.value, 0.7, 'the card and the panel show the same speed');
+  },
+  // The selected keyframe's card floats over the lower left of the stage, just above the drawer, as an overlay: showing
+  // it, editing in it and closing it never move the globe, and never bring a hidden panel back.
+  // Needs a viewport over 760 px wide.
+  async 'tl-card-overlay'() {
+    ok(!matchMedia('(max-width: 760px)').matches, 'this check needs a viewport over 760 px wide');
+    await fresh(true); await intro('drawOn');
+    const card = $('kf-card'), tl = $('tl'), panel = $('panel'), css = getComputedStyle(document.documentElement);
+    const box = el => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round); };
+    // where the globe is: the insets it keeps clear of, its frame, its canvas and its radius
+    const place = () => JSON.stringify([css.getPropertyValue('--inset-r'), css.getPropertyValue('--inset-b'), $('stage-frame').style.cssText, box($('globe')), Math.round(dRadius() * 10)]);
+    const still = async (was, when) => { await wait(400); await frames(2); eq(place(), was, 'the globe moved ' + when); };
+    const gap = () => tl.getBoundingClientRect().top - card.getBoundingClientRect().bottom;
+    const before = place();
+    eq(shown(card), false, 'card with nothing selected');
+    bar(kfOf('landReveal').id).click(); await frames(2);
+    ok(shown(card), 'no card');
+    ok(!panel.contains(card), 'the card is in the side panel');
+    ok(card.previousElementSibling === tl, 'the card does not follow the drawer in the page, so Tab from the lanes does not reach it next');
+    const c = card.getBoundingClientRect(), t = tl.getBoundingClientRect(), p = panel.getBoundingClientRect();
+    near(c.left, t.left, 1, 'the card\'s left edge, against the drawer\'s');
+    near(gap(), 16, 1, 'the gap between the card and the drawer');
+    ok(c.top >= 63, 'the card covers the top row of the stage: top ' + c.top);
+    ok(c.right <= p.left - 15, 'the card reaches the panel: right ' + c.right + ', panel left ' + p.left);
+    ok(c.width >= 280 && c.width <= 400, 'card width: ' + c.width);
+    const hit = document.elementFromPoint(c.left + c.width / 2, c.top + 12);
+    ok(card.contains(hit), 'the card is under something: ' + (hit && (hit.id || hit.className)));
+    eq(card.getAttribute('aria-labelledby'), card.querySelector('.kf-title').id || 'no id on the title', 'the card is named by its title');
+    await still(before, 'when a keyframe was selected');
+    setNum(rowOf(card, 'Length'), 1.2); await frames(2);
+    eq(kfOf('landReveal').dur, 1.2, 'dur after an edit in the card');
+    await still(before, 'when the card was edited');
+    // the End state's card is the same card, in the same place
+    document.querySelector('#tl .tl-end').click(); await frames(2);
+    eq(card.querySelector('.kf-title').textContent, 'End state', 'the End state\'s card');
+    near(card.getBoundingClientRect().left, t.left, 1, 'the End state card\'s left edge'); near(gap(), 16, 1, 'the End state card\'s gap');
+    await still(before, 'when the End state was selected');
+    // a hidden panel stays hidden: bringing it back would move the globe
+    try {
+      $('panel-hide').click(); await wait(500); await frames(2);
+      card.querySelector('[data-act="close"]').click(); await frames(2);
+      eq(shown(card), false, 'card after closing');
+      const away = place();
+      ok(away !== before, 'hiding the panel did not move the globe, so this check cannot tell');
+      bar(kfOf('landReveal').id).click(); await frames(2);
+      ok(shown(card), 'no card with the panel hidden');
+      ok(panel.classList.contains('is-hidden'), 'selecting a keyframe brought the hidden panel back');
+      await still(away, 'when a keyframe was selected with the panel hidden');
+    } finally { if (panel.classList.contains('is-hidden')) $('panel-show').click(); await wait(500); await frames(2); }
+    await still(before, 'once the panel was back');
+    // with little room above the drawer the card scrolls inside itself, and stays clear of the stage's top row
+    try {
+      document.documentElement.style.setProperty('--inset-b', (innerHeight - 64 - 16 - 160) + 'px'); await frames(2);
+      const s = card.getBoundingClientRect();
+      ok(s.top >= 63 && s.height <= 161, 'a squeezed card: top ' + s.top + ', height ' + s.height);
+      ok(card.scrollHeight > card.clientHeight + 8 && getComputedStyle(card).overflowY === 'auto', 'a squeezed card does not scroll: ' + card.scrollHeight + ' in ' + card.clientHeight);
+      card.scrollTop = 80;
+      bar(kfOf('markers').id).click(); await frames(2);
+      eq(card.scrollTop, 0, 'another keyframe\'s card opens scrolled down');
+    } finally { window.dispatchEvent(new Event('resize')); await frames(2); }
+    near(gap(), 16, 1, 'the gap after the squeeze');
+    // the drawer's menus open over the card, as they must in a narrow window (the card is slid under one here)
+    $('tl-add').querySelector('summary').click(); await frames(2);
+    try {
+      const cr = card.getBoundingClientRect();
+      const it = [...document.querySelectorAll('#tl-add [role=menuitem]')].map(b => b.getBoundingClientRect()).find(r => r.top > cr.top + 8 && r.bottom < cr.bottom - 8);
+      ok(it, 'no + Keyframe menu item at the card\'s height');
+      card.style.left = Math.round(it.left + it.width / 2 - cr.width / 2) + 'px'; await frames(1);
+      const top = document.elementFromPoint(it.left + it.width / 2, it.top + it.height / 2);
+      ok(top && top.closest('#tl-add'), 'the + Keyframe menu opens under the card: ' + (top && (top.id || top.className)));
+    } finally { card.style.left = ''; $('tl-add').open = false; await frames(1); }
+    card.querySelector('[data-act="close"]').click(); await frames(2);
+    eq(shown(card), false, 'card after closing');
+    await still(before, 'after the card closed');
   },
   async 'tl-keys'() {
     await fresh(true); await intro('zoomIn');
@@ -587,11 +661,19 @@ Object.assign(checks, {
     await wait(500);
     const cr = $('kf-card').getBoundingClientRect();
     ok(cr.top >= 0 && cr.top < innerHeight - 40, 'the card is out of view: top ' + cr.top + ' of ' + innerHeight);
+    ok($('panel-body').firstElementChild === $('kf-card'), 'on a small screen the card does not head the sheet');   // no room over the stage here
     ok($('tl').getBoundingClientRect().bottom <= $('panel').getBoundingClientRect().top + 57, 'the drawer is under the sheet');
     const at = document.activeElement;
     ok(at && at.matches('.tl-item.is-sel'), 'focus left the list after a tap: it is on ' + (at ? at.tagName + '.' + at.className : 'nothing'));
     press(at, 'ArrowRight'); await frames(2);
     ok(document.activeElement && document.activeElement.matches('.tl-item.is-sel'), 'focus left the list after a nudge');
+    // the card lives in the sheet here, so a hidden sheet comes back for it
+    $('kf-card').querySelector('[data-act="close"]').click(); await frames(2);
+    $('panel-hide').click(); await frames(2);
+    ok($('panel').classList.contains('is-hidden'), 'the sheet did not hide');
+    [...document.querySelectorAll('#tl .tl-list button')].filter(shown)[0].click(); await wait(500);
+    ok(!$('panel').classList.contains('is-hidden') && $('panel').classList.contains('is-open'), 'a hidden sheet did not come back for the card');
+    ok(shown($('kf-card')), 'no card once the sheet was back');
   }
 });
 
@@ -742,13 +824,17 @@ Object.assign(checks, {
       eq(m.globe.getConfig().light.now, true, 'the design still follows the clock');
     } finally { gone(m); }
   },
+  // With the side panel hidden a selected keyframe still shows its card: the card floats over the stage, so the panel
+  // stays hidden (bringing it back would move the globe). On a small screen the sheet comes back instead: see tl-small.
   async 'tl-card-reveals'() {
     await fresh(true); await intro('zoomIn');
-    $('panel-hide').click(); await frames(2);
-    ok($('panel').classList.contains('is-hidden'), 'the panel did not hide');
-    bar(kfOf('zoom').id).click(); await frames(2);
-    ok(!$('panel').classList.contains('is-hidden'), 'selecting a keyframe did not bring the panel back');
-    ok(shown($('kf-card')), 'no card');
+    try {
+      $('panel-hide').click(); await frames(2);
+      ok($('panel').classList.contains('is-hidden'), 'the panel did not hide');
+      bar(kfOf('zoom').id).click(); await frames(2);
+      ok(shown($('kf-card')), 'no card');
+      ok($('panel').classList.contains('is-hidden'), 'selecting a keyframe brought the hidden panel back');
+    } finally { if ($('panel').classList.contains('is-hidden')) $('panel-show').click(); await frames(2); }
   },
   async 'tl-flyto-place'() {
     await fresh(true);

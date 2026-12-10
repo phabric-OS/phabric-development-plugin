@@ -65,6 +65,7 @@ const PROPS = {
   light: [['azimuth', 'light.azimuth', 'add'], ['elevation', 'light.elevation', 'add', -90, 90], ['timeOfDay', 'light.clock', 'add']],
   atmosphere: [['intensity', 'atmosphere.intensity', 'mul', 0, 4]],
   landReveal: [['amount', 'reveal', 'mul', 0, 1]],
+  draw: [['amount', 'draw', 'mul', 0, 1], ['style', 'drawStyle', 'set']],   // read by the draw module, which keeps the style names
   landStyle: [['style', 'land.style', 'set']],
   arcs: [['enabled', 'arcs.enabled', 'set']],
   markers: [['show', 'markers.show', 'set']]
@@ -79,11 +80,11 @@ function setClock(values, design, h) {
   if (dated(design.light)) delete values['light.date']; else values['light.date'] = today(design.light.zone).date;
 }
 const clockOf = h => { const m = Math.round((((h % 24) + 24) % 24) * 60) % 1440, p = n => (n < 10 ? '0' : '') + n; return p(Math.floor(m / 60)) + ':' + p(m % 60); };
-// The designed value at an override path.
+// The designed value at an override path. A path with no dot is not in the config (opacity, reveal, draw, drawStyle): 1.
 function designValue(design, path) {
-  if (path === 'opacity' || path === 'reveal') return 1;
-  if (path === 'light.clock') return dated(design.light) ? hours(design.light.clock) : today(design.light.zone).hours;
   const i = path.indexOf('.');
+  if (i < 0) return 1;
+  if (path === 'light.clock') return dated(design.light) ? hours(design.light.clock) : today(design.light.zone).hours;
   return design[path.slice(0, i)][path.slice(i + 1)];
 }
 const hexRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
@@ -110,9 +111,14 @@ function laneValue(ks, from, to, t, dv, how) {
 }
 
 const sortedBy = new WeakMap();                                    // a config's keyframes list -> the same in time order
+let saidNoDraw = false;
 function inOrder(tl) {
   let s = sortedBy.get(tl.keyframes);
-  if (!s) { s = tl.keyframes.map((k, i) => [k, i]).sort((a, b) => a[0].at - b[0].at || a[1] - b[1]).map(x => x[0]); sortedBy.set(tl.keyframes, s); }
+  if (!s) {
+    s = tl.keyframes.map((k, i) => [k, i]).sort((a, b) => a[0].at - b[0].at || a[1] - b[1]).map(x => x[0]); sortedBy.set(tl.keyframes, s);
+    // a draw keyframe needs the draw module; without it, say so once per page
+    if (!saidNoDraw && !G.draw && s.some(k => k.type === 'draw')) { saidNoDraw = true; console.info("The draw module isn't loaded, so this globe goes without its draw."); }
+  }
   return s;
 }
 const cityNamed = name => CITIES.find(c => c.name.toLowerCase() === String(name).toLowerCase());
@@ -148,7 +154,7 @@ function stateAt(tl, design, t) {
       if (path === 'light.clock') { setClock(values, design, v); continue; }
       if (path === 'interaction.direction') v = v < 0 ? -1 : 1;
       else if (path === 'land.style') v = G.ENUMS['land.style'].indexOf(v) >= 0 ? v : dv;
-      else if (how === 'set') v = !!v;
+      else if (how === 'set' && typeof v !== 'string') v = !!v;         // a name (a draw's style) stays a name
       values[path] = v;
       // a rotation speed in force turns auto-rotation on, even with Preview off
       if (path === 'interaction.speed' && (t >= mine[0].at || has(mine[0].from, key))) values['globe.preview'] = true;

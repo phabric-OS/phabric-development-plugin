@@ -275,7 +275,9 @@ test('templates write logo files, read them back, and drop stale ones', async ()
 
 /* ---- phase 4: intros and the drawer's helpers ---- */
 test('every intro is a valid group of keyframes that ends on the design', () => {
-  const ids = ['fade', 'zoomIn', 'zoomOut', 'slideLeft', 'slideRight', 'slideTop', 'slideBottom', 'rise', 'spinUp', 'drawOn', 'sunrise', 'flyTo', 'arcBurst'];
+  const ids = ['fade', 'zoomIn', 'zoomOut', 'slideLeft', 'slideRight', 'slideTop', 'slideBottom', 'rise', 'spinUp', 'drawOn', 'sunrise', 'flyTo', 'arcBurst',
+    'drawLine', 'drawSpiral', 'drawStipple', 'drawSweep', 'drawPoles', 'drawRipple', 'drawScatter'];
+  const longest = id => ({ drawLine: 4, drawSpiral: 3, drawStipple: 3 })[id] || 2.5;                     // a draw takes its time
   assert.deepEqual([...L.INTROS.map(i => i.id)], ids);
   assert.equal(L.INTROS.find(i => i.id === 'zoomIn').name, 'Zoom in'); assert.equal(L.INTROS.find(i => i.id === 'slideLeft').name, 'Slide in left');
   for (const mode of [{}, { container: { position: 'fixed' } }, { light: { mode: 'time' } }]) {
@@ -287,11 +289,31 @@ test('every intro is a valid group of keyframes that ends on the design', () => 
       assert.deepEqual(notes, [], id + ': ' + notes.join(' | '));
       assert.deepEqual(clean.map(k => { const c = Object.assign({}, k); delete c.id; return c; }), ks.map(k => Object.assign({}, G.KEYFRAME, k)), id + ' is unchanged by sanitize');
       const last = {};
-      for (const k of ks) { assert.equal(k.group, 'intro', id); assert.ok(k.at >= 0 && k.at + (k.dur || 0) <= 2.5 + 1e-9, id + ' runs past 2.5 s'); last[k.type] = k; }
-      for (const type in last) for (const key in last[type].to) assert.equal(last[type].to[key], 'design', id + ' ' + type + '.' + key);
+      for (const k of ks) { assert.equal(k.group, 'intro', id); assert.ok(k.at >= 0 && k.at + (k.dur || 0) <= longest(id) + 1e-9, id + ' runs past ' + longest(id) + ' s'); last[k.type] = k; }
+      // a draw's style is a name, not a value that can follow the design
+      for (const type in last) for (const key in last[type].to) if (type !== 'draw' || key !== 'style') assert.equal(last[type].to[key], 'design', id + ' ' + type + '.' + key);
     }
   }
   assert.deepEqual(plain(L.introKeyframes('none', G.sanitize({}))), []); assert.deepEqual(plain(L.introKeyframes('nope', G.sanitize({}))), []);
+});
+test('draw intros: one draw keyframe each, in its style', () => {
+  const LD = loadBlock('globe-draw', 'AnimatedGlobe', ['globe-engine']);
+  assert.deepEqual([...L.DRAW_STYLES.map(s => s[0])], [...LD.draw.STYLES]);
+  assert.deepEqual([...L.DRAW_STYLES.map(s => s[1])], ['Single line', 'Spiral', 'Stipple', 'Sweep', 'Pole to pole', 'Ripple', 'Scatter']);
+  const want = { drawLine: ['line', 4, 'easeInOut'], drawSpiral: ['spiral', 3, 'easeInOut'], drawStipple: ['stipple', 3, 'easeOut'], drawSweep: ['sweep', 2.5, 'easeInOut'],
+    drawPoles: ['poles', 2.5, 'easeInOut'], drawRipple: ['ripple', 2.5, 'easeOut'], drawScatter: ['scatter', 2.5, 'linear'] };
+  for (const id in want) {
+    const ks = plain(L.introKeyframes(id, G.sanitize({}))), d = ks.filter(k => k.type === 'draw');
+    assert.equal(d.length, 1, id);
+    assert.deepEqual([d[0].from.style, d[0].to.style, d[0].dur, d[0].ease, d[0].from.amount, d[0].to.amount, d[0].at], [want[id][0], want[id][0], want[id][1], want[id][2], 0, 'design', 0], id);
+    assert.deepEqual(ks.map(k => k.type), ['draw', 'markers', 'arcs'], id);
+    assert.ok(ks[1].at > want[id][1] * 0.8 && ks[1].at < want[id][1] * 0.9, id + ': markers come on near the end');
+    assert.equal(ks[2].at, want[id][1], id + ': arcs start when the draw is done');
+    assert.equal(L.INTROS.find(i => i.id === id).name, 'Draw: ' + L.DRAW_STYLES.find(s => s[0] === want[id][0])[1]);
+  }
+  assert.equal(L.KEYFRAME_NAMES.draw, 'Draw');
+  const c = G.sanitize(G.util.merge(G.util.clone(G.sanitize({})), plain(L.applyIntro(G.sanitize({}), 'drawSweep'))));
+  assert.equal(c.timeline.intro, 'drawSweep'); assert.equal(c.timeline.enabled, true);
 });
 test('applyIntro replaces the intro group and keeps hand-made keyframes', () => {
   const c0 = G.sanitize({ timeline: { keyframes: [{ type: 'atmosphere', at: 3, to: { intensity: 2 } }] } });
@@ -307,6 +329,25 @@ test('applyIntro replaces the intro group and keeps hand-made keyframes', () => 
   assert.equal(empty.timeline.enabled, false, 'no keyframes left: the timeline is off');
   assert.equal(plain(L.applyIntro(c0, 'sunrise')).light.enabled, true, 'Sunrise sweep turns the sun on');
   assert.equal('light' in plain(L.applyIntro(c0, 'fade')), false);
+});
+test('deleting a Draw intro\'s draw keyframe takes the whole intro, and nothing else does', () => {
+  const hand = [{ type: 'draw', at: 5, to: { amount: 1, style: 'line' } }, { type: 'atmosphere', at: 3, to: { intensity: 2 } }];
+  const withIntro = id => { const c0 = G.sanitize({ timeline: { keyframes: hand } }); return G.sanitize(G.util.merge(G.util.clone(c0), plain(L.applyIntro(c0, id)))); };
+  const gone = (c, type, group) => { const k = c.timeline.keyframes.find(x => x.type === type && x.group === group); return plain(L.keyframesToDelete(c.timeline, k.id)).map(x => x.type + ':' + x.group); };
+  const draws = L.INTROS.map(i => i.id).filter(id => /^draw[A-Z]/.test(id) && id !== 'drawOn');
+  assert.equal(draws.length, 7);
+  for (const id of draws) {
+    const c = withIntro(id);
+    assert.deepEqual(gone(c, 'draw', 'intro'), ['draw:intro', 'markers:intro', 'arcs:intro'], id + ': the draw takes its markers and arcs');
+    assert.deepEqual(gone(c, 'markers', 'intro'), ['markers:intro'], id + ': its markers go alone');
+    assert.deepEqual(gone(c, 'arcs', 'intro'), ['arcs:intro'], id + ': its arcs go alone');
+    assert.deepEqual(gone(c, 'draw', ''), ['draw:'], id + ': a hand-made draw goes alone');
+    assert.deepEqual(gone(c, 'atmosphere', ''), ['atmosphere:'], id + ': a hand-made keyframe goes alone');
+  }
+  // the other intros' keyframes go one at a time, as before
+  assert.deepEqual(gone(withIntro('drawOn'), 'landReveal', 'intro'), ['landReveal:intro']);
+  assert.deepEqual(gone(withIntro('zoomIn'), 'zoom', 'intro'), ['zoom:intro']);
+  assert.deepEqual(plain(L.keyframesToDelete(withIntro('drawSpiral').timeline, 'no-such-id')), []);
 });
 test('lanes: one per type in use, then one per overlay with keyframes', () => {
   const c = G.sanitize({ overlays: [{ id: 'a', name: 'Title' }, { id: 'b', name: 'Mark' }, { id: 'c', name: 'Idle' }], timeline: { keyframes: [

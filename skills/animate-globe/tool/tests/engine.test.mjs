@@ -213,3 +213,10 @@ test('keyframe targets, empty names and the cap', () => {
   assert.match(notes.join('\n'), /at most 64/);
   assert.deepEqual(plainOf(G.sanitize(c).timeline), plainOf(c.timeline), 'a sanitized timeline is unchanged by sanitize');
 });
+test('a draw keyframe survives sanitize', () => {
+  const notes = [], c = G.sanitize({ timeline: { keyframes: [{ type: 'draw', dur: 3, from: { amount: 0, style: 'spiral' }, to: { amount: 'design', style: 'spiral' } }] } }, notes);
+  assert.deepEqual(notes, []);
+  assert.deepEqual(plainOf(c.timeline.keyframes[0].from), { amount: 0, style: 'spiral' });
+  assert.deepEqual(plainOf(c.timeline.keyframes[0].to), { amount: 'design', style: 'spiral' });
+  assert.ok(G.ENUMS['timeline.keyframes.type'].includes('draw'));
+});

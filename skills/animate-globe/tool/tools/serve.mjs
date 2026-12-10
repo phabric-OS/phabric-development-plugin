@@ -152,20 +152,24 @@ if (!existsSync(join(data, 'templates')) && existsSync(join(root, 'templates')))
   await cp(join(root, 'templates'), join(data, 'templates'), { recursive: true });
 }
 
+// One 'listening' handler, set once, that reads the port that really bound. Passing a callback to each
+// server.listen() retry would stack one per busy port, and they would all fire on the port that finally
+// binds: one URL line and one browser tab per busy port, the first of them pointing at someone else's server.
 function listen(port, tries) {
   server.once('error', e => {
     if (e.code === 'EADDRINUSE' && tries > 0) return listen(port + 1, tries - 1);
     console.error('Could not start the server: ' + e.message);
     process.exit(1);
   });
-  server.listen(port, '127.0.0.1', () => {
-    origin = 'http://127.0.0.1:' + port;
-    console.log('ANIMATED_GLOBE_URL ' + origin + '/');
-    console.log('serving ' + root + (project ? ' for ' + project : '') + '; templates in ' + data);
-    if (flag('open')) {
-      const cmd = process.platform === 'win32' ? ['cmd', ['/c', 'start', '', origin + '/']] : [process.platform === 'darwin' ? 'open' : 'xdg-open', [origin + '/']];
-      spawn(cmd[0], cmd[1], { detached: true, stdio: 'ignore' }).unref();
-    }
-  });
+  server.listen(port, '127.0.0.1');
 }
+server.once('listening', () => {
+  origin = 'http://127.0.0.1:' + server.address().port;
+  console.log('ANIMATED_GLOBE_URL ' + origin + '/');
+  console.log('serving ' + root + (project ? ' for ' + project : '') + '; templates in ' + data);
+  if (flag('open')) {
+    const cmd = process.platform === 'win32' ? ['cmd', ['/c', 'start', '', origin + '/']] : [process.platform === 'darwin' ? 'open' : 'xdg-open', [origin + '/']];
+    spawn(cmd[0], cmd[1], { detached: true, stdio: 'ignore' }).unref();
+  }
+});
 listen(firstPort, 20);

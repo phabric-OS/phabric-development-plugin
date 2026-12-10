@@ -96,3 +96,23 @@ test('a handoff writes the project folder, then the server exits', async () => {
 });
 
 test.after(() => rmSync(tmp, { recursive: true, force: true }));
+
+test('with its port busy it prints one URL, for the port it really got', async () => {
+  const net = await import('node:net');
+  const port = 21000 + Math.floor(Math.random() * 2000);
+  const blockers = await Promise.all([port, port + 1].map(p => new Promise((resolve, reject) => {
+    const s = net.createServer().once('error', reject).listen(p, '127.0.0.1', () => resolve(s));
+  })));
+  const proc = spawn(process.execPath, [script, '--port', String(port), '--data', data], { stdio: ['ignore', 'pipe', 'pipe'] });
+  try {
+    let out = '';
+    proc.stdout.setEncoding('utf8');
+    proc.stdout.on('data', s => { out += s; });
+    for (let i = 0; i < 50 && !out.includes('serving'); i++) await new Promise(r => setTimeout(r, 100));
+    await new Promise(r => setTimeout(r, 300));                    // a stacked handler would have fired by now
+    const urls = out.match(/ANIMATED_GLOBE_URL \S+/g) || [];
+    assert.equal(urls.length, 1, 'one URL line, not one per busy port:\n' + out);
+    assert.equal(urls[0], 'ANIMATED_GLOBE_URL http://127.0.0.1:' + (port + 2) + '/');
+    assert.equal((await fetch('http://127.0.0.1:' + (port + 2) + '/')).status, 200);
+  } finally { proc.kill(); blockers.forEach(s => s.close()); }
+});
