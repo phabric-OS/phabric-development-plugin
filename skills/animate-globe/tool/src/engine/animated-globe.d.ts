@@ -4,7 +4,9 @@
 export type GradientId = 'theme' | 'golden' | 'dusk' | 'twilight' | 'aurora' | 'ember' | 'ice' | 'neon' | 'mono';
 export type FontId = 'system-sans' | 'system-serif' | 'system-mono' | 'inter' | 'dm-sans' | 'manrope' | 'space-grotesk' | 'sora' | 'archivo' | 'bebas-neue' | 'playfair-display' | 'fraunces' | 'jetbrains-mono';
 export type LandStyle = 'dots' | 'outline' | 'solid' | 'dotsOutline' | 'halftone' | 'hex' | 'hatch' | 'contour' | 'mesh';
-export type KeyframeType = 'zoom' | 'position' | 'rotation' | 'flyTo' | 'rotationSpeed' | 'opacity' | 'light' | 'atmosphere' | 'landReveal' | 'landStyle' | 'theme' | 'arcs' | 'markers' | 'overlayBegin' | 'overlayPause' | 'overlayStop' | 'overlayFadeIn' | 'overlayFadeOut';
+export type KeyframeType = 'zoom' | 'position' | 'rotation' | 'flyTo' | 'rotationSpeed' | 'opacity' | 'light' | 'atmosphere' | 'landReveal' | 'draw' | 'landStyle' | 'theme' | 'arcs' | 'markers' | 'overlayBegin' | 'overlayPause' | 'overlayStop' | 'overlayFadeIn' | 'overlayFadeOut';
+/** How a `draw` keyframe draws the globe. Its `from` and `to` hold `amount` (0 nothing drawn, 1 the finished design) and `style`. */
+export type DrawStyle = 'line' | 'spiral' | 'stipple' | 'sweep' | 'poles' | 'ripple' | 'scatter';
 export type Ease = 'linear' | 'easeIn' | 'easeOut' | 'easeInOut' | 'spring';
 /** A hex color such as "#00E5FF". */
 export type Hex = string;

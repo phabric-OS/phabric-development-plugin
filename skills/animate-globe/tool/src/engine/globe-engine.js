@@ -80,7 +80,7 @@ const KEYFRAME = { type: 'zoom', at: 0, dur: 1, ease: 'easeOut', target: '', gro
 // The values each type takes in from and to: a number, 'design', { rel: n }, a switch, or a name.
 const KEYFRAME_KEYS = {};
 ('zoom:scale|position:x,y|rotation:lat,lon|flyTo:city,lat,lon|rotationSpeed:speed,direction|opacity:opacity|light:azimuth,elevation,timeOfDay|atmosphere:intensity|' +
-  'landReveal:amount|landStyle:style|theme:colors|arcs:enabled|markers:show|overlayBegin:|overlayPause:|overlayStop:|overlayFadeIn:|overlayFadeOut:')
+  'landReveal:amount|draw:amount,style|landStyle:style|theme:colors|arcs:enabled|markers:show|overlayBegin:|overlayPause:|overlayStop:|overlayFadeIn:|overlayFadeOut:')
   .split('|').forEach(t => { const a = t.split(':'); KEYFRAME_KEYS[a[0]] = a[1] ? a[1].split(',') : []; });
 // One overlay's settings (spec 9.2). Placement fields that the attach mode doesn't use are kept but ignored.
 const OVERLAY = {
@@ -1454,7 +1454,12 @@ function create(target, userConfig, options) {
   const owned = [];
   const own = (kind, o) => { owned.push([kind, o]); return o; };
 
+  // A module's glsl(src) may change a shader's source. If what it returns does not build, the engine's own source is used.
   function program(vs, fs) {
+    const g = s => MODULES.reduce((x, m) => (m.glsl ? m.glsl(x) : x), s);
+    try { return link(g(vs), g(fs)); } catch (e) { console.error(e); return link(vs, fs); }
+  }
+  function link(vs, fs) {
     const mk = (type, src) => {
       const s = own('Shader', gl.createShader(type));
       gl.shaderSource(s, src); gl.compileShader(s);
@@ -1899,7 +1904,7 @@ function create(target, userConfig, options) {
   }
   function initModules() {
     const ctx = {
-      host: host, canvas: canvas, gl: gl, options: opts,
+      host: host, canvas: canvas, gl: gl, P: P, options: opts,
       config: () => cfg, design: () => design,
       state: () => ({ cx: cx, cy: cy, R: R, dpr: dpr, W: W, H: H, rot: Array.from(rot), sunView: sunView.slice(), lat: lat, lon: lon, nowS: nowS, still: isStill(),
         hovering: hovering, dragging: dragging, inputs: inputs }),
@@ -1932,7 +1937,7 @@ function create(target, userConfig, options) {
   function drawLines(set, widthCss, side, ch) {
     if (!set.count) return;
     const w = widthCss * dpr, p = P.line.use();
-    base(p); p.f('uHalf', Math.max(w, 1) * 0.5); p.f('uAlpha', Math.min(w, 1)); p.f('uSide', side);
+    base(p); p.f('uHalf', Math.max(w, 1) * 0.5); p.f('uAlpha', Math.min(w, 1)); p.f('uSide', side); p.v2('uSet', ch, set.count);
     gl.colorMask(ch === 0, ch === 1, ch === 2, ch === 3);
     gl.bindVertexArray(set.vao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, set.count);
   }

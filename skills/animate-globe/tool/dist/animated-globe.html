@@ -128,7 +128,7 @@ kbd {
 }
 .tl-toggle:hover, .tl-toggle[aria-expanded="true"] { color: var(--ui-text); }
 .tl {
-  position: fixed; left: 16px; right: max(16px, var(--inset-r)); bottom: 16px;
+  position: fixed; left: 16px; right: max(16px, var(--inset-r)); bottom: 16px; z-index: 2;
   background: var(--ui-bg); border: 1px solid var(--ui-line); border-radius: 16px; box-shadow: 0 16px 48px rgba(0, 0, 0, 0.45);
 }
 .tl-bar-row { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 8px; }
@@ -187,14 +187,22 @@ kbd {
 .tl-item { height: 32px; padding: 0 8px; border: 0; border-radius: 8px; background: none; color: var(--ui-text); text-align: left; font-variant-numeric: tabular-nums; }
 .tl-item:hover { background: var(--ui-field); }
 .tl-item.is-sel { background: var(--ui-seg); }
-.kf-card { display: grid; gap: 8px; margin: 16px 16px 8px; padding: 8px; border: 1px solid var(--ui-line); border-radius: 8px; }
+/* The card of the selected keyframe, or of the End state. It floats over the stage's lower left, just above the drawer,
+   clear of the stage's top row, and scrolls inside itself when the room runs out. An overlay: it takes no part in where
+   the globe sits. The floating surfaces stack card, drawer (so its menus open over the card), panel. */
+.kf-card {
+  position: fixed; left: 16px; bottom: calc(var(--inset-b) + 16px); z-index: 1;
+  display: grid; gap: 8px; width: min(384px, calc(100vw - var(--inset-r) - 32px)); max-height: calc(100dvh - var(--inset-b) - 80px);
+  padding: 16px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--ui-scroll) transparent;
+  background: var(--ui-bg); border: 1px solid var(--ui-line); border-radius: 16px; box-shadow: 0 16px 48px rgba(0, 0, 0, 0.45);
+}
 .kf-head { display: flex; align-items: center; gap: 8px; }
 .kf-title { flex: 1; min-width: 0; margin: 0 0 0 4px; font-size: 12px; line-height: 16px; font-weight: 600; }
 .kf-head .icon-btn { width: 24px; height: 24px; border-radius: 6px; }
 
 /* ---------- panel ---------- */
 .panel {
-  position: fixed; top: 16px; right: 16px; bottom: 16px; width: min(400px, max(320px, 100vw - 440px));   /* 400px of working space, never squeezing the stage below 440px */
+  position: fixed; top: 16px; right: 16px; bottom: 16px; z-index: 3; width: min(400px, max(320px, 100vw - 440px));   /* 400px of working space, never squeezing the stage below 440px */
   display: flex; flex-direction: column;
   background: var(--ui-bg); border: 1px solid var(--ui-line); border-radius: 16px;
   box-shadow: 0 16px 48px rgba(0, 0, 0, 0.45);
@@ -512,6 +520,11 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
   .tl-body { max-height: 136px; padding: 8px; }
   .tl-rows { display: none; }
   .tl-list { display: grid; gap: 4px; }
+  /* no room over the stage: the card heads the sheet, as a plain block of it */
+  .kf-card {
+    position: static; z-index: auto; width: auto; max-height: none; margin: 16px 16px 8px; padding: 8px;
+    overflow: visible; background: none; border-radius: 8px; box-shadow: none;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0s !important; animation-duration: 0s !important; }
@@ -709,7 +722,7 @@ const KEYFRAME = { type: 'zoom', at: 0, dur: 1, ease: 'easeOut', target: '', gro
 // The values each type takes in from and to: a number, 'design', { rel: n }, a switch, or a name.
 const KEYFRAME_KEYS = {};
 ('zoom:scale|position:x,y|rotation:lat,lon|flyTo:city,lat,lon|rotationSpeed:speed,direction|opacity:opacity|light:azimuth,elevation,timeOfDay|atmosphere:intensity|' +
-  'landReveal:amount|landStyle:style|theme:colors|arcs:enabled|markers:show|overlayBegin:|overlayPause:|overlayStop:|overlayFadeIn:|overlayFadeOut:')
+  'landReveal:amount|draw:amount,style|landStyle:style|theme:colors|arcs:enabled|markers:show|overlayBegin:|overlayPause:|overlayStop:|overlayFadeIn:|overlayFadeOut:')
   .split('|').forEach(t => { const a = t.split(':'); KEYFRAME_KEYS[a[0]] = a[1] ? a[1].split(',') : []; });
 // One overlay's settings (spec 9.2). Placement fields that the attach mode doesn't use are kept but ignored.
 const OVERLAY = {
@@ -2083,7 +2096,12 @@ function create(target, userConfig, options) {
   const owned = [];
   const own = (kind, o) => { owned.push([kind, o]); return o; };
 
+  // A module's glsl(src) may change a shader's source. If what it returns does not build, the engine's own source is used.
   function program(vs, fs) {
+    const g = s => MODULES.reduce((x, m) => (m.glsl ? m.glsl(x) : x), s);
+    try { return link(g(vs), g(fs)); } catch (e) { console.error(e); return link(vs, fs); }
+  }
+  function link(vs, fs) {
     const mk = (type, src) => {
       const s = own('Shader', gl.createShader(type));
       gl.shaderSource(s, src); gl.compileShader(s);
@@ -2528,7 +2546,7 @@ function create(target, userConfig, options) {
   }
   function initModules() {
     const ctx = {
-      host: host, canvas: canvas, gl: gl, options: opts,
+      host: host, canvas: canvas, gl: gl, P: P, options: opts,
       config: () => cfg, design: () => design,
       state: () => ({ cx: cx, cy: cy, R: R, dpr: dpr, W: W, H: H, rot: Array.from(rot), sunView: sunView.slice(), lat: lat, lon: lon, nowS: nowS, still: isStill(),
         hovering: hovering, dragging: dragging, inputs: inputs }),
@@ -2561,7 +2579,7 @@ function create(target, userConfig, options) {
   function drawLines(set, widthCss, side, ch) {
     if (!set.count) return;
     const w = widthCss * dpr, p = P.line.use();
-    base(p); p.f('uHalf', Math.max(w, 1) * 0.5); p.f('uAlpha', Math.min(w, 1)); p.f('uSide', side);
+    base(p); p.f('uHalf', Math.max(w, 1) * 0.5); p.f('uAlpha', Math.min(w, 1)); p.f('uSide', side); p.v2('uSet', ch, set.count);
     gl.colorMask(ch === 0, ch === 1, ch === 2, ch === 3);
     gl.bindVertexArray(set.vao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, set.count);
   }
@@ -3965,6 +3983,7 @@ const PROPS = {
   light: [['azimuth', 'light.azimuth', 'add'], ['elevation', 'light.elevation', 'add', -90, 90], ['timeOfDay', 'light.clock', 'add']],
   atmosphere: [['intensity', 'atmosphere.intensity', 'mul', 0, 4]],
   landReveal: [['amount', 'reveal', 'mul', 0, 1]],
+  draw: [['amount', 'draw', 'mul', 0, 1], ['style', 'drawStyle', 'set']],   // read by the draw module, which keeps the style names
   landStyle: [['style', 'land.style', 'set']],
   arcs: [['enabled', 'arcs.enabled', 'set']],
   markers: [['show', 'markers.show', 'set']]
@@ -3979,11 +3998,11 @@ function setClock(values, design, h) {
   if (dated(design.light)) delete values['light.date']; else values['light.date'] = today(design.light.zone).date;
 }
 const clockOf = h => { const m = Math.round((((h % 24) + 24) % 24) * 60) % 1440, p = n => (n < 10 ? '0' : '') + n; return p(Math.floor(m / 60)) + ':' + p(m % 60); };
-// The designed value at an override path.
+// The designed value at an override path. A path with no dot is not in the config (opacity, reveal, draw, drawStyle): 1.
 function designValue(design, path) {
-  if (path === 'opacity' || path === 'reveal') return 1;
-  if (path === 'light.clock') return dated(design.light) ? hours(design.light.clock) : today(design.light.zone).hours;
   const i = path.indexOf('.');
+  if (i < 0) return 1;
+  if (path === 'light.clock') return dated(design.light) ? hours(design.light.clock) : today(design.light.zone).hours;
   return design[path.slice(0, i)][path.slice(i + 1)];
 }
 const hexRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
@@ -4010,9 +4029,14 @@ function laneValue(ks, from, to, t, dv, how) {
 }
 
 const sortedBy = new WeakMap();                                    // a config's keyframes list -> the same in time order
+let saidNoDraw = false;
 function inOrder(tl) {
   let s = sortedBy.get(tl.keyframes);
-  if (!s) { s = tl.keyframes.map((k, i) => [k, i]).sort((a, b) => a[0].at - b[0].at || a[1] - b[1]).map(x => x[0]); sortedBy.set(tl.keyframes, s); }
+  if (!s) {
+    s = tl.keyframes.map((k, i) => [k, i]).sort((a, b) => a[0].at - b[0].at || a[1] - b[1]).map(x => x[0]); sortedBy.set(tl.keyframes, s);
+    // a draw keyframe needs the draw module; without it, say so once per page
+    if (!saidNoDraw && !G.draw && s.some(k => k.type === 'draw')) { saidNoDraw = true; console.info("The draw module isn't loaded, so this globe goes without its draw."); }
+  }
   return s;
 }
 const cityNamed = name => CITIES.find(c => c.name.toLowerCase() === String(name).toLowerCase());
@@ -4048,7 +4072,7 @@ function stateAt(tl, design, t) {
       if (path === 'light.clock') { setClock(values, design, v); continue; }
       if (path === 'interaction.direction') v = v < 0 ? -1 : 1;
       else if (path === 'land.style') v = G.ENUMS['land.style'].indexOf(v) >= 0 ? v : dv;
-      else if (how === 'set') v = !!v;
+      else if (how === 'set' && typeof v !== 'string') v = !!v;         // a name (a draw's style) stays a name
       values[path] = v;
       // a rotation speed in force turns auto-rotation on, even with Preview off
       if (path === 'interaction.speed' && (t >= mine[0].at || has(mine[0].from, key))) values['globe.preview'] = true;
@@ -4258,6 +4282,158 @@ G.use({ name: 'timeline', init: init });
 })(typeof window !== 'undefined' ? window : typeof globalThis !== 'undefined' ? globalThis : this);
 </script>
 
+<script id="globe-draw">
+/* Draw module: draws the globe in front of the visitor, for a timeline's draw keyframes (docs/specs/2026-12-09-globe-draw-intro-design.md).
+ * Optional: an export carries this block only when a design has a draw keyframe. It registers itself with the engine
+ * and touches no DOM. The timeline says how much is drawn and in which style, as the overrides 'draw' (0..1) and
+ * 'drawStyle'; this module turns them into uniforms for three of the engine's shaders, which it changes as they are
+ * compiled. Every uniform means "hidden", so all zeros is the finished globe. */
+(function (root) {
+'use strict';
+const G = root.AnimatedGlobe;
+if (!G) return;
+
+const STYLES = Object.freeze(['line', 'spiral', 'stipple', 'sweep', 'poles', 'ripple', 'scatter']);
+const MASKS = ['spiral', 'sweep', 'poles', 'ripple', 'scatter'];   // revealed by place on the sphere: mask mode 1..5
+const clamp01 = v => (v < 0 ? 0 : v > 1 ? 1 : v);
+
+// Which layers of ink a design shows, by the engine's own rules.
+function layers(c) {
+  const s = c.land.style;
+  return { grid: !!c.globe.grid, coast: s !== 'dots' && (s === 'outline' || s === 'dotsOutline' || !!c.land.outline), dots: s === 'dots' || s === 'dotsOutline' || s === 'halftone' };
+}
+
+// What is drawn at an amount (0 nothing, 1 the finished design), every number 0..1 with 1 = shown:
+//   rim, grid, coast: how much of the rim circle, of the grid segments and of the coastline segments, in buffer order
+//   dots:             how far down the dot lattice, from the north pole
+//   fade:             an opacity for grid (with the rim), coast, dots and fill (fill patterns, city lights)
+//   mode, p:          for the styles that reveal by place on the sphere, which one (1..5) and how far along
+// 'line' and 'stipple' run in phases that share the amount by weight; a phase the design has no layer for is skipped.
+function plan(style, amount, has) {
+  const a = typeof amount === 'number' && amount < 1 ? Math.max(amount, 0) : 1;
+  const out = { rim: 1, grid: 1, coast: 1, dots: 1, fade: { grid: 1, coast: 1, dots: 1, fill: 1 }, mode: 0, p: 1 };
+  if (a >= 1) return out;
+  const m = MASKS.indexOf(style);
+  if (m >= 0) { out.mode = m + 1; out.p = a; return out; }
+  const phases = style === 'stipple' ? [['dots', has.dots ? 7 : 0], ['rest', 3]]
+    : has.grid || has.coast ? [['rim', has.grid ? 1 : 0], ['grid', has.grid ? 4 : 0], ['coast', has.coast ? 5 : 0], ['rest', 1.5]]
+    : [['dots', has.dots ? 8.5 : 0], ['rest', 1.5]];
+  let total = 0, before = 0, rest = 1;
+  for (const p of phases) total += p[1];
+  for (const p of phases) {
+    if (!p[1]) continue;
+    const v = clamp01((a * total - before) / p[1]);
+    before += p[1];
+    if (p[0] === 'rest') rest = v; else out[p[0]] = v;
+  }
+  // whatever has no phase of its own fades in with the rest
+  for (const k in out.fade) if (!phases.some(p => p[0] === k && p[1] > 0)) out.fade[k] = rest;
+  return out;
+}
+
+/* ------------------------------------------------------------------ *
+ * The shader patch
+ * ------------------------------------------------------------------ */
+// When a point of the sphere is reached (0..1) and whether it is drawn yet, for the styles that reveal by place.
+// g is in globe space, so ink that is drawn turns with the globe.
+const MASK_GLSL = `
+uniform vec4 uDrawK, uDrawM;
+uniform vec3 uDrawC;
+float drawM(vec3 g) {
+  int m = int(uDrawM.x + 0.5);
+  if (m == 0) return 1.0;
+  float u = atan(g.x, g.z) / TAU + 0.5, v = 0.5 - asin(clamp(g.y, -1.0, 1.0)) / PI, t, w = 0.014;   // w: how soft the edge is
+  if (m == 1) { t = (floor(v * 8.0 - u) + u + 1.0) / 9.0; w = 0.002; }     // spiral: one ribbon of 8 turns, north to south
+  else if (m == 2) { t = fract(u - uDrawM.w); w = 0.007; }                 // sweep: east from the start meridian
+  else if (m == 3) t = v;                                                  // poles: north to south
+  else if (m == 4) t = acos(clamp(dot(g, uDrawC), -1.0, 1.0)) / PI;        // ripple: out from the centre
+  else { t = hash3(floor((g + g.yzx * 0.37) * 6.0 + 0.5)); w = 0.12; }     // scatter: slanted patches, each at its own time
+  if (m == 2 || m == 4) t = t < 0.5 ? t * 1.4 : 0.4 + t * 0.6;             // the face in view is the first half of the way: it gets 0.7 of the draw
+  return clamp(((1.0 - uDrawM.y) * (1.0 + w) - t) / w, 0.0, 1.0);
+}
+`;
+// For each shader: the token only it has, the uniform that shows it is already changed, and [anchor, what replaces it].
+// uDrawL: the hidden part of the grid and of the coastlines. uDrawD: of the dot lattice. uDrawK: the hidden opacity of
+// grid, coast, dots and fill. uDrawM: mask mode, its hidden progress, the hidden part of the rim, where a sweep starts.
+// uDrawC: where a ripple starts. uSet is the engine's: which set of lines is being drawn, and how many.
+const SHADERS = [
+  { name: 'line', has: 'uniform float uRadius, uHalf, uSide;', mark: 'uDrawL', edits: [
+    ['uniform float uRadius, uHalf, uSide;', 'uniform float uRadius, uHalf, uSide;\nuniform vec2 uSet, uDrawL;'],
+    // segments past the drawn part go, and the last one ends at the pen
+    ['vec3 a = uRot * aA, b = uRot * aB;', 'float dl = (1.0 - (uSet.x < 0.5 ? uDrawL.x : uDrawL.y)) * uSet.y - float(gl_InstanceID);\n  vec3 a = uRot * aA, b = uRot * mix(aA, aB, clamp(dl, 0.0, 1.0));'],
+    ['if (a.z * uSide < 0.0 && b.z * uSide < 0.0)', 'if (dl <= 0.0 || (a.z * uSide < 0.0 && b.z * uSide < 0.0))']
+  ] },
+  { name: 'dot', has: 'in float aAmp;', mark: 'uDrawD', edits: [
+    ['uniform vec3 uSunH;', 'uniform vec3 uSunH;\nuniform float uDrawD;'],
+    // land dots (the city lights have no halftone size) below the drawn part of the lattice go
+    ['if (zs <= 0.0)', 'if (zs <= 0.0 || (uHalfMax > 0.0 && (1.0 - aPos.y) * 0.5 >= 1.0 - uDrawD))']
+  ] },
+  { name: 'surface', has: 'uPatMix', mark: 'uDrawK', edits: [
+    ['void main() {', MASK_GLSL + 'void main() {'],
+    ['vec3 g = n * uRot;', 'vec3 g = n * uRot;\n  float dA = drawM(g), dB = drawM(vec3(q, -z) * uRot);\n  vec4 dK = 1.0 - uDrawK;'],
+    ['vec4 L1 = texelFetch(uL1, px, 0);', 'vec4 L1 = texelFetch(uL1, px, 0);\n  L1 *= dK * dA;'],
+    [', blurMix);', ', blurMix);\n    L2 *= vec4(dK.xyz, 1.0) * dB;'],
+    ['uPatMix * uReveal;', 'uPatMix * uReveal;\n    wA *= dK.w * dA; wB *= dK.w * dA;'],
+    // the rim: drawn clockwise from the top
+    ['max(L1.r, ring)', 'max(L1.r, ring * dK.x * dA * step(fract(atan(q.x, q.y) / TAU + 1.0), 1.0 - uDrawM.z))'],
+    // a thin bright line where the draw is happening (not for scatter, which has no edge)
+    ['over(col, a, uLineCol * lit, L1.g * uWLine * uReveal);', 'over(col, a, uLineCol * lit, L1.g * uWLine * uReveal);\n  over(col, a, uLineCol, uDrawM.x < 4.5 ? dA * (1.0 - dA) * 2.8 : 0.0);']
+  ] }
+];
+// One shader source, changed if it is one of the three. All or nothing: with an anchor missing or found twice (engine
+// and module out of step) the source is returned as it was and ok is false.
+function patch(src) {
+  const sh = SHADERS.find(s => src.indexOf(s.has) >= 0);
+  if (!sh) return { src: src, name: '', ok: true };
+  if (src.indexOf(sh.mark) >= 0) return { src: src, name: sh.name, ok: true };
+  let out = src;
+  for (const e of sh.edits) {
+    if (src.split(e[0]).length !== 2) return { src: src, name: sh.name, ok: false };
+    out = out.replace(e[0], () => e[1]);
+  }
+  return { src: out, name: sh.name, ok: true };
+}
+
+/* ------------------------------------------------------------------ *
+ * Running
+ * ------------------------------------------------------------------ */
+const RAD = Math.PI / 180;
+function init(ctx) {
+  const gl = ctx.gl;
+  let style = 'line', sent = '', off = false, said = false;
+  // Whether the engine's programs carry this module's uniforms. They do not when a patch found no anchor, or when the
+  // changed shader did not build and the engine fell back to its own. Then the draw is off, and the console says so.
+  function check() {
+    sent = '';
+    off = [['line', 'uDrawL'], ['dot', 'uDrawD'], ['surface', 'uDrawK']].some(x => { ctx.P[x[0]].use(); return !gl.getUniformLocation(gl.getParameter(gl.CURRENT_PROGRAM), x[1]); });
+    if (off && !said && !gl.isContextLost()) { said = true; console.error('Globe module "draw" could not patch the engine\'s shaders, so a Draw shows the finished globe.'); }
+    send();
+  }
+  // Sends what the timeline says now, when it differs from what was sent. With nothing said, that is the finished globe.
+  function send() {
+    if (off) return;
+    const s = ctx.value('drawStyle'), a = ctx.value('draw'), g = ctx.design().globe;
+    if (STYLES.indexOf(s) >= 0) style = s;                           // anything else (a hand-over's designed value) keeps the style in use
+    const p = plan(style, a === undefined ? 1 : a, layers(ctx.config()));
+    const la = g.latitude * RAD, lo = g.longitude * RAD, u0 = (g.longitude - 90) / 360 + 0.5, key = JSON.stringify([p, la, lo]);
+    if (key === sent) return;
+    sent = key;
+    ctx.P.line.use().v2('uDrawL', 1 - p.grid, 1 - p.coast);
+    ctx.P.dot.use().f('uDrawD', 1 - p.dots);
+    const sf = ctx.P.surface.use();
+    sf.v4('uDrawK', 1 - p.fade.grid, 1 - p.fade.coast, 1 - p.fade.dots, 1 - p.fade.fill);
+    sf.v4('uDrawM', p.mode, 1 - p.p, 1 - p.rim, u0);                 // a sweep starts at the left edge of the designed view
+    sf.v3('uDrawC', [Math.cos(la) * Math.sin(lo), Math.sin(la), Math.cos(la) * Math.cos(lo)]);   // a ripple at its centre
+  }
+  check();                                                           // before the first frame: an intro must not flash the finished globe first
+  return { frame() { send(); return false; }, restore: check };
+}
+
+G.draw = { STYLES: STYLES, util: { plan: plan, layers: layers, patch: patch } };
+G.use({ name: 'draw', init: init, glsl: s => patch(s).src });
+})(typeof window !== 'undefined' ? window : typeof globalThis !== 'undefined' ? globalThis : this);
+</script>
+
 <script id="globe-lib">
 /* The designer's pure logic: no DOM at load time, so it can be tested outside a browser. Never part of an export. */
 (function (root) {
@@ -4423,11 +4599,15 @@ async function joinLogos(data, read) {
 }
 
 /* ---- timeline: intros and the drawer's helpers (spec 10.4, 10.5) ---- */
+// The styles a draw keyframe can have (the engine's draw module holds the ids), and each one's intro: [seconds, ease].
+const DRAW_STYLES = [['line', 'Single line'], ['spiral', 'Spiral'], ['stipple', 'Stipple'], ['sweep', 'Sweep'], ['poles', 'Pole to pole'], ['ripple', 'Ripple'], ['scatter', 'Scatter']];
+const DRAW_INTROS = { line: [4, 'easeInOut'], spiral: [3, 'easeInOut'], stipple: [3, 'easeOut'], sweep: [2.5, 'easeInOut'], poles: [2.5, 'easeInOut'], ripple: [2.5, 'easeOut'], scatter: [2.5, 'linear'] };
+const drawIntroId = style => 'draw' + style[0].toUpperCase() + style.slice(1);
 const INTROS = [['fade', 'Fade in'], ['zoomIn', 'Zoom in'], ['zoomOut', 'Zoom out'], ['slideLeft', 'Slide in left'], ['slideRight', 'Slide in right'],
   ['slideTop', 'Slide in top'], ['slideBottom', 'Slide in bottom'], ['rise', 'Rise'], ['spinUp', 'Spin up'], ['drawOn', 'Draw on'], ['sunrise', 'Sunrise sweep'],
-  ['flyTo', 'Fly to'], ['arcBurst', 'Arc burst']].map(i => ({ id: i[0], name: i[1] }));
+  ['flyTo', 'Fly to'], ['arcBurst', 'Arc burst']].concat(DRAW_STYLES.map(s => [drawIntroId(s[0]), 'Draw: ' + s[1]])).map(i => ({ id: i[0], name: i[1] }));
 const KEYFRAME_NAMES = { zoom: 'Zoom', position: 'Position', rotation: 'Rotation', flyTo: 'Fly to', rotationSpeed: 'Rotation speed', opacity: 'Opacity', light: 'Light',
-  atmosphere: 'Atmosphere', landReveal: 'Land reveal', landStyle: 'Land style', theme: 'Theme', arcs: 'Arcs', markers: 'Markers',
+  atmosphere: 'Atmosphere', landReveal: 'Land reveal', draw: 'Draw', landStyle: 'Land style', theme: 'Theme', arcs: 'Arcs', markers: 'Markers',
   overlayBegin: 'Begin', overlayPause: 'Pause', overlayStop: 'Stop', overlayFadeIn: 'Fade in', overlayFadeOut: 'Fade out' };
 // The + Keyframe menu. Zoom is offered as Zoom in and Zoom out; both make a 'zoom' keyframe, because they drive the
 // same scale (one lane), so a zoom out eases from wherever a zoom in left the globe. factor: the end scale over the start.
@@ -4466,6 +4646,13 @@ function introKeyframes(id, design) {
   // from beyond the frame's edge: fractions of the box, or pixels when the position is fixed
   const far = fixed ? 1.5 * Math.max(design.container.widthPx, design.container.heightPx) : 3;
   const slide = (axis, sign) => [kf('position', 0, 1.8, 'easeOut', { [axis]: { rel: sign * far } }, { [axis]: D }), fadeIn(0.5)];
+  // Draw: the globe is drawn in one style; the markers come on near the end (85%, on the 0.05 s grid) and the arcs after it.
+  const drawn = DRAW_STYLES.find(s => drawIntroId(s[0]) === id);
+  if (drawn) {
+    const style = drawn[0], dur = DRAW_INTROS[style][0];
+    return [kf('draw', 0, dur, DRAW_INTROS[style][1], { amount: 0, style: style }, { amount: D, style: style }),
+      kf('markers', Math.round(dur * 17) / 20, 0, 'linear', { show: false }, { show: D }), kf('arcs', dur, 0, 'linear', { enabled: false }, { enabled: D })];
+  }
   switch (id) {
     case 'fade': return [fadeIn(1.5)];
     case 'zoomIn': return [kf('zoom', 0, 2, 'easeOut', { scale: { rel: 0.3 } }, { scale: D }), fadeIn(0.6)];
@@ -4493,6 +4680,14 @@ function applyIntro(config, id) {
   const patch = { timeline: { enabled: all.length > 0, intro: made.length ? id : 'none', keyframes: all } };
   if (id === 'sunrise') patch.light = { enabled: true };             // nothing to sweep with the sun off
   return patch;
+}
+// The keyframes that deleting keyframe `id` removes. A Draw intro's draw keyframe is the intro: the markers and arcs it
+// turns on only finish its drawing, so the whole intro goes with it, as Intro ▾ None would take it, and nothing of it
+// is left behind. Any other keyframe goes alone, a Draw intro's markers and arcs included.
+function keyframesToDelete(timeline, id) {
+  const k = timeline.keyframes.find(x => x.id === id);
+  if (!k) return [];
+  return k.type === 'draw' && k.group === 'intro' ? timeline.keyframes.filter(x => x.group === 'intro') : [k];
 }
 // The drawer's lanes: one per type in use, in the engine's order, then one per overlay that has keyframes.
 function lanes(timeline, overlays) {
@@ -4669,7 +4864,7 @@ function stripComments(src) {
 
 root.GlobeLib = { stripComments: stripComments, diffConfig: diffConfig, encodeLink: encodeLink, decodeLink: decodeLink, wrapperCss: wrapperCss, slugify: slugify, isDesignerFolder: isDesignerFolder, templateStore: templateStore, serverDir: serverDir,
   stripLogos: stripLogos, splitLogos: splitLogos, joinLogos: joinLogos, templateFiles: templateFiles,
-  INTROS: INTROS, KEYFRAME_NAMES: KEYFRAME_NAMES, KEYFRAME_CHOICES: KEYFRAME_CHOICES, zoomStart: zoomStart, zoomDirection: zoomDirection, keyframeName: keyframeName, introKeyframes: introKeyframes, applyIntro: applyIntro, lanes: lanes, snapTime: snapTime };
+  INTROS: INTROS, DRAW_STYLES: DRAW_STYLES, KEYFRAME_NAMES: KEYFRAME_NAMES, KEYFRAME_CHOICES: KEYFRAME_CHOICES, zoomStart: zoomStart, zoomDirection: zoomDirection, keyframeName: keyframeName, introKeyframes: introKeyframes, applyIntro: applyIntro, keyframesToDelete: keyframesToDelete, lanes: lanes, snapTime: snapTime };
 })(typeof window !== 'undefined' ? window : globalThis);
 </script>
 
@@ -4684,7 +4879,9 @@ root.GlobeLib = { stripComments: stripComments, diffConfig: diffConfig, encodeLi
 const hasTimeline = c => c.timeline.enabled && c.timeline.keyframes.length > 0;
 // Optional engine modules: { id of their <script> / source file, uses(config) }. An export carries only the ones a
 // design uses.
-const MODULE_BLOCKS = Object.freeze([{ id: 'globe-overlays', uses: c => c.overlays.length > 0 }, { id: 'globe-timeline', uses: hasTimeline }]);
+// The draw module follows the timeline module: it reads what the timeline says in the same frame.
+const MODULE_BLOCKS = Object.freeze([{ id: 'globe-overlays', uses: c => c.overlays.length > 0 }, { id: 'globe-timeline', uses: hasTimeline },
+  { id: 'globe-draw', uses: c => hasTimeline(c) && c.timeline.keyframes.some(k => k.type === 'draw') }]);
 // The engine file an export carries for design c. text: id -> that block's export text (comments already stripped).
 function engineSource(c, text) {
   return [text('globe-engine')].concat(MODULE_BLOCKS.filter(m => c && m.uses(c)).map(m => text(m.id))).join('\n');
@@ -5689,8 +5886,8 @@ function buildPanel() {
   // hidden markers can still be the places arcs run between, so their count and placement stay in reach then
   const dotsShown = c => c.markers.show, anchors = c => c.arcs.enabled && c.arcs.source === 'markers', placed = c => c.markers.show || anchors(c);
 
-  kfCard = h('div', { class: 'kf-card', id: 'kf-card', hidden: true });
-  panelBody.append(kfCard);
+  kfCard = h('section', { class: 'kf-card', id: 'kf-card', 'aria-labelledby': 'kf-title', hidden: true });
+  placeKfCard();
 
   section('Templates', () => (tpl.status === 'ready' ? [tpl.items.length + ' saved', true] : tpl.status === 'zip' ? ['Zip', false] : ['', false]), [
     { custom: templatesRows }
@@ -6424,18 +6621,22 @@ function setKeyframes(list) {
   apply({ timeline: { enabled: list.length > 0, intro: list.some(k => k.group === 'intro') ? cfg.timeline.intro : 'none', keyframes: list } });
 }
 function patchKf(id, patch) { setKeyframes(cfg.timeline.keyframes.map(k => (k.id === id ? Object.assign(clone(k), patch) : k))); }
+// A Draw intro's draw keyframe takes its whole intro with it (GlobeLib.keyframesToDelete); any other keyframe goes alone.
 function removeKf(id) {
   const before = clone(cfg.timeline), k = kfOf(id);
   if (!k) return;
-  setKeyframes(cfg.timeline.keyframes.filter(x => x.id !== id));
-  toast(kfName(k) + ' keyframe deleted.', { action: ['Undo', () => apply({ timeline: before })] });
+  const gone = GlobeLib.keyframesToDelete(cfg.timeline, id).map(x => x.id), named = GlobeLib.INTROS.find(i => i.id === before.intro);
+  setKeyframes(cfg.timeline.keyframes.filter(x => gone.indexOf(x.id) < 0));
+  toast(gone.length > 1 ? (named ? named.name + ' intro' : 'Intro') + ' deleted, with its ' + gone.length + ' keyframes.' : kfName(k) + ' keyframe deleted.',
+    { action: ['Undo', () => apply({ timeline: before })] });
 }
 function selectKf(id) {
   if (tlSel === id) return;
   tlSel = id;
-  if (id) {                                                        // its card is at the top of the panel, so the panel comes into view
+  if (id && kfCard) kfCard.scrollTop = 0;
+  if (id && mqSmall.matches) {                                     // on a small screen its card heads the sheet, so the sheet comes into view
     if (panel.classList.contains('is-hidden')) setPanel(true);
-    if (mqSmall.matches && !panel.classList.contains('is-open')) $('sheet-toggle').click();
+    if (!panel.classList.contains('is-open')) $('sheet-toggle').click();
     panelBody.scrollTop = 0;
   }
   refresh();
@@ -6454,7 +6655,7 @@ function kfNumbers(type) {
     case 'light': return cfg.light.mode === 'time' ? [['timeOfDay', 'Time of day', 'light.clock', 'add', [-24, 48, 0.25], [0, 24, 0.25]]]
       : [['azimuth', 'Azimuth', 'light.azimuth', 'add', [-360, 720, 1], [0, 360, 1]], ['elevation', 'Elevation', 'light.elevation', 'add', [-90, 90, 1]]];
     case 'atmosphere': return [['intensity', 'Intensity', 'atmosphere.intensity', 'mul', [0, 4, 0.01], [0, 2, 0.01]]];
-    case 'landReveal': return [['amount', 'Amount', '', 'mul', [0, 1, 0.01]]];
+    case 'landReveal': case 'draw': return [['amount', 'Amount', '', 'mul', [0, 1, 0.01]]];
     default: return [];
   }
 }
@@ -6495,6 +6696,7 @@ function addKf(type, factor) {
   else if (type === 'theme') to.colors = clone(cfg.colors);
   else if (type === 'arcs') to.enabled = cfg.arcs.enabled;
   else if (type === 'markers') to.show = cfg.markers.show;
+  else if (type === 'draw') { to.style = 'line'; k.dur = 2; k.from = { amount: 0, style: 'line' }; }   // from nothing, so it shows at once
   if (type.indexOf('overlay') === 0) k.target = cfg.overlays[0].id; else k.to = to;
   const had = cfg.timeline.keyframes.map(x => x.id);
   setKeyframes(cfg.timeline.keyframes.concat(k));
@@ -6718,8 +6920,16 @@ function renderTimeline() {
   if (globe && t.keyframes.length && !tlBusy()) globe.timeline.seek(tlBox.hidden ? d : tlHead);
 }
 
-/* ---- the card at the top of the panel: the selected keyframe, or the End state ---- */
+/* ---- the card of the selected keyframe, or of the End state ---- */
+// It floats over the stage's lower left, just above the drawer (styles.css), and is an overlay: showing it never changes
+// where the globe sits, and never brings a hidden panel back. It follows the drawer in the page, so Tab leaves the lanes
+// for it. A small screen has no room over the stage, so there it heads the sheet.
 let kfCard = null;
+function placeKfCard() {
+  if (!kfCard) return;
+  if (mqSmall.matches) { if (panelBody.firstElementChild !== kfCard) panelBody.prepend(kfCard); }
+  else if (tlBox.nextElementSibling !== kfCard) tlBox.after(kfCard);
+}
 function renderKfCard() {
   if (!kfCard) return;
   const k = tlSel && tlSel !== 'end' ? kfOf(tlSel) : null;
@@ -6730,11 +6940,11 @@ function renderKfCard() {
   for (let i = binds.length - 1; i >= 0; i--) if (binds[i].el.closest('#kf-card')) binds.splice(i, 1);
   const body = h('div', { class: 'ov-body' });
   const close = on(h('button', { class: 'icon-btn', type: 'button', 'data-act': 'close', 'aria-label': 'Close', html: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>' }), 'click', () => selectKf(null));
-  kfCard.replaceChildren(h('div', { class: 'kf-head' }, [h('h2', { class: 'kf-title', text: !tlSel ? '' : tlSel === 'end' ? 'End state' : 'Keyframe · ' + kfName(k) }), close]), body);
+  kfCard.replaceChildren(h('div', { class: 'kf-head' }, [h('h2', { class: 'kf-title', id: 'kf-title', text: !tlSel ? '' : tlSel === 'end' ? 'End state' : 'Keyframe · ' + kfName(k) }), close]), body);
   if (!tlSel) return;
   const onOff = [[true, 'On', 'On'], [false, 'Off', 'Off']];
   if (tlSel === 'end') {
-    body.append(h('p', { class: 'note', text: 'How the globe rests once the timeline is over. These are the same settings as in the panel below.' }));
+    body.append(h('p', { class: 'note', text: 'How the globe rests once the timeline is over. These are the same settings as in the side panel.' }));
     rows(body, [
       { k: 'globe.preview', label: 'Preview', seg: onOff, tip: 'On: the globe turns and animates by itself.' },
       { k: 'interaction.speed', label: 'Speed', aria: 'Rotation speed at rest' },
@@ -6781,6 +6991,9 @@ function renderKfCard() {
           v => { const th = findTheme(v); if (v === 'design') setEnd(end, 'colors', all()); else if (th) setEnd(end, 'colors', clone(th.colors)); }, { aria: said('Theme'), sub: sub, when: when });
       }
     };
+    // a draw has one style, kept on both of its ends
+    if (type === 'draw') choose('Style', GlobeLib.DRAW_STYLES, () => { const c = K(); return (c.to && c.to.style) || (c.from && c.from.style) || 'line'; },
+      v => { const c = K(); patchKf(id, Object.assign({ to: Object.assign({}, c.to, { style: v }) }, c.from ? { from: Object.assign({}, c.from, { style: v }) } : {})); });
     values('to');
     if (nums.length) segRow(body, { label: 'Relative to design', seg: onOff, tip: 'On: the values follow the design, so a later change in the panel carries through.', get: () => kfRelative(K()), put: rel => {
       const cur = K(), patch = {};
@@ -6828,8 +7041,8 @@ function layout(animate) {
   let right = 0, bottom = 0;
   if (!hidden) { if (mqSmall.matches) bottom = open ? panel.offsetHeight : 56; else right = panel.offsetWidth + 32; }
   const st = document.documentElement.style;
+  st.setProperty('--inset-r', right + 'px');                       // first: the drawer's width follows it, and its height can follow its width
   const drawer = tlBox.hidden ? 0 : tlBox.offsetHeight + (mqSmall.matches ? 0 : 16);
-  st.setProperty('--inset-r', right + 'px');
   st.setProperty('--panel-b', bottom + 'px');
   bottom += drawer;
   st.setProperty('--inset-b', bottom + 'px');
@@ -7268,7 +7481,7 @@ on($('btn-import'), 'click', openImport);
 on($('btn-export'), 'click', () => openExport());
 on(document, 'keydown', onKey);
 on(window, 'resize', () => layout(false));
-mqSmall.addEventListener('change', () => layout(false));
+mqSmall.addEventListener('change', () => { placeKfCard(); layout(false); });
 mqStill.addEventListener('change', refresh);
 on(globe.canvas, 'pointerup', saveSoon);
 on(globe.canvas, 'keyup', saveSoon);

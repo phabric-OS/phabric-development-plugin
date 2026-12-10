@@ -200,3 +200,31 @@ test('a design that follows the clock reads the time in its own time zone', () =
   const gap = ((mins('Pacific/Kiritimati') - mins('Pacific/Pago_Pago')) % 1440 + 1440) % 1440;   // UTC+14 and UTC-11: 25 hours apart
   assert.ok(Math.abs(gap - 60) <= 1, 'gap in minutes: ' + gap);
 });
+
+/* ---- draw keyframes ---- */
+test('draw: the amount eases and the style is a name', () => {
+  const d = design([{ type: 'draw', at: 0, dur: 2, from: { amount: 0, style: 'sweep' }, to: { amount: 'design', style: 'sweep' } }]);
+  near(at(d, 0).values.draw, 0); near(at(d, 1).values.draw, 0.5); near(at(d, 2).values.draw, 1);
+  assert.equal(at(d, 1).values.drawStyle, 'sweep');
+  assert.equal(U.designValue(d, 'draw'), 1); assert.equal(U.designValue(d, 'drawStyle'), 1);
+});
+test('draw: a later keyframe can run it back in another style, and the other switches stay booleans', () => {
+  const d = design([{ type: 'draw', at: 0, dur: 1, from: { amount: 0, style: 'line' }, to: { amount: 1, style: 'line' } },
+    { type: 'draw', at: 2, dur: 1, to: { amount: 0, style: 'ripple' } }, { type: 'arcs', at: 0, to: { enabled: true } }]);
+  near(at(d, 1.5).values.draw, 1); assert.equal(at(d, 1.5).values.drawStyle, 'line');
+  near(at(d, 2.5).values.draw, 0.5); assert.equal(at(d, 2.5).values.drawStyle, 'ripple');
+  assert.equal(at(d, 1).values['arcs.enabled'], true);
+  near(at(design([{ type: 'draw', at: 0, dur: 1, ease: 'spring', from: { amount: 0, style: 'line' }, to: { amount: 1, style: 'line' } }]), 0.3).values.draw, 1, 'a spring cannot overshoot the finished globe');
+});
+test('draw: without its module the timeline says so once', () => {
+  const said = [], c = vm.createContext({ console: { info: m => said.push(m), error: console.error, log: console.log } });
+  c.window = c;
+  vm.runInContext(blockText('globe-engine'), c); vm.runInContext(blockText('globe-timeline'), c);
+  const H = c.AnimatedGlobe, kf = [{ type: 'draw', dur: 1, from: { amount: 0, style: 'line' }, to: { amount: 1, style: 'line' } }];
+  const mk = k => H.sanitize({ timeline: { enabled: true, keyframes: k } });
+  const plainTl = mk([{ type: 'opacity', from: { opacity: 0 }, to: { opacity: 1 } }]);
+  H.timeline.util.stateAt(plainTl.timeline, plainTl, 0.5);
+  assert.deepEqual(said, [], 'no draw keyframe: nothing to say');
+  for (let i = 0; i < 2; i++) { const d = mk(kf); H.timeline.util.stateAt(d.timeline, d, 0.5); H.timeline.util.stateAt(d.timeline, d, 0.6); }
+  assert.deepEqual(said, ["The draw module isn't loaded, so this globe goes without its draw."]);
+});

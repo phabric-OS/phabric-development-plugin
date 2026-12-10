@@ -2,7 +2,7 @@
   "name": "animated-globe-designer",
   "version": "1.0.0",
   "private": true,
-  "description": "Designer and dependency-free WebGL2 engine for animated globe hero components. Lives in the Phabric Development Plugin plugin (skills/animate-globe/tool).",
+  "description": "Designer and dependency-free WebGL2 engine for animated globe hero components. Lives in the Phabric Development Plugin (skills/animate-globe/tool).",
   "type": "module",
   "engines": { "node": ">=18" },
   "scripts": {
