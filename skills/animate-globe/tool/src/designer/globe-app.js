@@ -754,8 +754,8 @@ function buildPanel() {
   // hidden markers can still be the places arcs run between, so their count and placement stay in reach then
   const dotsShown = c => c.markers.show, anchors = c => c.arcs.enabled && c.arcs.source === 'markers', placed = c => c.markers.show || anchors(c);
 
-  kfCard = h('div', { class: 'kf-card', id: 'kf-card', hidden: true });
-  panelBody.append(kfCard);
+  kfCard = h('section', { class: 'kf-card', id: 'kf-card', 'aria-labelledby': 'kf-title', hidden: true });
+  placeKfCard();
 
   section('Templates', () => (tpl.status === 'ready' ? [tpl.items.length + ' saved', true] : tpl.status === 'zip' ? ['Zip', false] : ['', false]), [
     { custom: templatesRows }
@@ -1489,18 +1489,22 @@ function setKeyframes(list) {
   apply({ timeline: { enabled: list.length > 0, intro: list.some(k => k.group === 'intro') ? cfg.timeline.intro : 'none', keyframes: list } });
 }
 function patchKf(id, patch) { setKeyframes(cfg.timeline.keyframes.map(k => (k.id === id ? Object.assign(clone(k), patch) : k))); }
+// A Draw intro's draw keyframe takes its whole intro with it (GlobeLib.keyframesToDelete); any other keyframe goes alone.
 function removeKf(id) {
   const before = clone(cfg.timeline), k = kfOf(id);
   if (!k) return;
-  setKeyframes(cfg.timeline.keyframes.filter(x => x.id !== id));
-  toast(kfName(k) + ' keyframe deleted.', { action: ['Undo', () => apply({ timeline: before })] });
+  const gone = GlobeLib.keyframesToDelete(cfg.timeline, id).map(x => x.id), named = GlobeLib.INTROS.find(i => i.id === before.intro);
+  setKeyframes(cfg.timeline.keyframes.filter(x => gone.indexOf(x.id) < 0));
+  toast(gone.length > 1 ? (named ? named.name + ' intro' : 'Intro') + ' deleted, with its ' + gone.length + ' keyframes.' : kfName(k) + ' keyframe deleted.',
+    { action: ['Undo', () => apply({ timeline: before })] });
 }
 function selectKf(id) {
   if (tlSel === id) return;
   tlSel = id;
-  if (id) {                                                        // its card is at the top of the panel, so the panel comes into view
+  if (id && kfCard) kfCard.scrollTop = 0;
+  if (id && mqSmall.matches) {                                     // on a small screen its card heads the sheet, so the sheet comes into view
     if (panel.classList.contains('is-hidden')) setPanel(true);
-    if (mqSmall.matches && !panel.classList.contains('is-open')) $('sheet-toggle').click();
+    if (!panel.classList.contains('is-open')) $('sheet-toggle').click();
     panelBody.scrollTop = 0;
   }
   refresh();
@@ -1519,7 +1523,7 @@ function kfNumbers(type) {
     case 'light': return cfg.light.mode === 'time' ? [['timeOfDay', 'Time of day', 'light.clock', 'add', [-24, 48, 0.25], [0, 24, 0.25]]]
       : [['azimuth', 'Azimuth', 'light.azimuth', 'add', [-360, 720, 1], [0, 360, 1]], ['elevation', 'Elevation', 'light.elevation', 'add', [-90, 90, 1]]];
     case 'atmosphere': return [['intensity', 'Intensity', 'atmosphere.intensity', 'mul', [0, 4, 0.01], [0, 2, 0.01]]];
-    case 'landReveal': return [['amount', 'Amount', '', 'mul', [0, 1, 0.01]]];
+    case 'landReveal': case 'draw': return [['amount', 'Amount', '', 'mul', [0, 1, 0.01]]];
     default: return [];
   }
 }
@@ -1560,6 +1564,7 @@ function addKf(type, factor) {
   else if (type === 'theme') to.colors = clone(cfg.colors);
   else if (type === 'arcs') to.enabled = cfg.arcs.enabled;
   else if (type === 'markers') to.show = cfg.markers.show;
+  else if (type === 'draw') { to.style = 'line'; k.dur = 2; k.from = { amount: 0, style: 'line' }; }   // from nothing, so it shows at once
   if (type.indexOf('overlay') === 0) k.target = cfg.overlays[0].id; else k.to = to;
   const had = cfg.timeline.keyframes.map(x => x.id);
   setKeyframes(cfg.timeline.keyframes.concat(k));
@@ -1783,8 +1788,16 @@ function renderTimeline() {
   if (globe && t.keyframes.length && !tlBusy()) globe.timeline.seek(tlBox.hidden ? d : tlHead);
 }
 
-/* ---- the card at the top of the panel: the selected keyframe, or the End state ---- */
+/* ---- the card of the selected keyframe, or of the End state ---- */
+// It floats over the stage's lower left, just above the drawer (styles.css), and is an overlay: showing it never changes
+// where the globe sits, and never brings a hidden panel back. It follows the drawer in the page, so Tab leaves the lanes
+// for it. A small screen has no room over the stage, so there it heads the sheet.
 let kfCard = null;
+function placeKfCard() {
+  if (!kfCard) return;
+  if (mqSmall.matches) { if (panelBody.firstElementChild !== kfCard) panelBody.prepend(kfCard); }
+  else if (tlBox.nextElementSibling !== kfCard) tlBox.after(kfCard);
+}
 function renderKfCard() {
   if (!kfCard) return;
   const k = tlSel && tlSel !== 'end' ? kfOf(tlSel) : null;
@@ -1795,11 +1808,11 @@ function renderKfCard() {
   for (let i = binds.length - 1; i >= 0; i--) if (binds[i].el.closest('#kf-card')) binds.splice(i, 1);
   const body = h('div', { class: 'ov-body' });
   const close = on(h('button', { class: 'icon-btn', type: 'button', 'data-act': 'close', 'aria-label': 'Close', html: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>' }), 'click', () => selectKf(null));
-  kfCard.replaceChildren(h('div', { class: 'kf-head' }, [h('h2', { class: 'kf-title', text: !tlSel ? '' : tlSel === 'end' ? 'End state' : 'Keyframe · ' + kfName(k) }), close]), body);
+  kfCard.replaceChildren(h('div', { class: 'kf-head' }, [h('h2', { class: 'kf-title', id: 'kf-title', text: !tlSel ? '' : tlSel === 'end' ? 'End state' : 'Keyframe · ' + kfName(k) }), close]), body);
   if (!tlSel) return;
   const onOff = [[true, 'On', 'On'], [false, 'Off', 'Off']];
   if (tlSel === 'end') {
-    body.append(h('p', { class: 'note', text: 'How the globe rests once the timeline is over. These are the same settings as in the panel below.' }));
+    body.append(h('p', { class: 'note', text: 'How the globe rests once the timeline is over. These are the same settings as in the side panel.' }));
     rows(body, [
       { k: 'globe.preview', label: 'Preview', seg: onOff, tip: 'On: the globe turns and animates by itself.' },
       { k: 'interaction.speed', label: 'Speed', aria: 'Rotation speed at rest' },
@@ -1846,6 +1859,9 @@ function renderKfCard() {
           v => { const th = findTheme(v); if (v === 'design') setEnd(end, 'colors', all()); else if (th) setEnd(end, 'colors', clone(th.colors)); }, { aria: said('Theme'), sub: sub, when: when });
       }
     };
+    // a draw has one style, kept on both of its ends
+    if (type === 'draw') choose('Style', GlobeLib.DRAW_STYLES, () => { const c = K(); return (c.to && c.to.style) || (c.from && c.from.style) || 'line'; },
+      v => { const c = K(); patchKf(id, Object.assign({ to: Object.assign({}, c.to, { style: v }) }, c.from ? { from: Object.assign({}, c.from, { style: v }) } : {})); });
     values('to');
     if (nums.length) segRow(body, { label: 'Relative to design', seg: onOff, tip: 'On: the values follow the design, so a later change in the panel carries through.', get: () => kfRelative(K()), put: rel => {
       const cur = K(), patch = {};
@@ -1893,8 +1909,8 @@ function layout(animate) {
   let right = 0, bottom = 0;
   if (!hidden) { if (mqSmall.matches) bottom = open ? panel.offsetHeight : 56; else right = panel.offsetWidth + 32; }
   const st = document.documentElement.style;
+  st.setProperty('--inset-r', right + 'px');                       // first: the drawer's width follows it, and its height can follow its width
   const drawer = tlBox.hidden ? 0 : tlBox.offsetHeight + (mqSmall.matches ? 0 : 16);
-  st.setProperty('--inset-r', right + 'px');
   st.setProperty('--panel-b', bottom + 'px');
   bottom += drawer;
   st.setProperty('--inset-b', bottom + 'px');
@@ -2333,7 +2349,7 @@ on($('btn-import'), 'click', openImport);
 on($('btn-export'), 'click', () => openExport());
 on(document, 'keydown', onKey);
 on(window, 'resize', () => layout(false));
-mqSmall.addEventListener('change', () => layout(false));
+mqSmall.addEventListener('change', () => { placeKfCard(); layout(false); });
 mqStill.addEventListener('change', refresh);
 on(globe.canvas, 'pointerup', saveSoon);
 on(globe.canvas, 'keyup', saveSoon);

@@ -8,7 +8,9 @@
 const hasTimeline = c => c.timeline.enabled && c.timeline.keyframes.length > 0;
 // Optional engine modules: { id of their <script> / source file, uses(config) }. An export carries only the ones a
 // design uses.
-const MODULE_BLOCKS = Object.freeze([{ id: 'globe-overlays', uses: c => c.overlays.length > 0 }, { id: 'globe-timeline', uses: hasTimeline }]);
+// The draw module follows the timeline module: it reads what the timeline says in the same frame.
+const MODULE_BLOCKS = Object.freeze([{ id: 'globe-overlays', uses: c => c.overlays.length > 0 }, { id: 'globe-timeline', uses: hasTimeline },
+  { id: 'globe-draw', uses: c => hasTimeline(c) && c.timeline.keyframes.some(k => k.type === 'draw') }]);
 // The engine file an export carries for design c. text: id -> that block's export text (comments already stripped).
 function engineSource(c, text) {
   return [text('globe-engine')].concat(MODULE_BLOCKS.filter(m => c && m.uses(c)).map(m => text(m.id))).join('\n');
