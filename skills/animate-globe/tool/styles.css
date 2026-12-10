@@ -116,7 +116,7 @@ kbd {
 }
 .tl-toggle:hover, .tl-toggle[aria-expanded="true"] { color: var(--ui-text); }
 .tl {
-  position: fixed; left: 16px; right: max(16px, var(--inset-r)); bottom: 16px;
+  position: fixed; left: 16px; right: max(16px, var(--inset-r)); bottom: 16px; z-index: 2;
   background: var(--ui-bg); border: 1px solid var(--ui-line); border-radius: 16px; box-shadow: 0 16px 48px rgba(0, 0, 0, 0.45);
 }
 .tl-bar-row { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 8px; }
@@ -175,14 +175,22 @@ kbd {
 .tl-item { height: 32px; padding: 0 8px; border: 0; border-radius: 8px; background: none; color: var(--ui-text); text-align: left; font-variant-numeric: tabular-nums; }
 .tl-item:hover { background: var(--ui-field); }
 .tl-item.is-sel { background: var(--ui-seg); }
-.kf-card { display: grid; gap: 8px; margin: 16px 16px 8px; padding: 8px; border: 1px solid var(--ui-line); border-radius: 8px; }
+/* The card of the selected keyframe, or of the End state. It floats over the stage's lower left, just above the drawer,
+   clear of the stage's top row, and scrolls inside itself when the room runs out. An overlay: it takes no part in where
+   the globe sits. The floating surfaces stack card, drawer (so its menus open over the card), panel. */
+.kf-card {
+  position: fixed; left: 16px; bottom: calc(var(--inset-b) + 16px); z-index: 1;
+  display: grid; gap: 8px; width: min(384px, calc(100vw - var(--inset-r) - 32px)); max-height: calc(100dvh - var(--inset-b) - 80px);
+  padding: 16px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--ui-scroll) transparent;
+  background: var(--ui-bg); border: 1px solid var(--ui-line); border-radius: 16px; box-shadow: 0 16px 48px rgba(0, 0, 0, 0.45);
+}
 .kf-head { display: flex; align-items: center; gap: 8px; }
 .kf-title { flex: 1; min-width: 0; margin: 0 0 0 4px; font-size: 12px; line-height: 16px; font-weight: 600; }
 .kf-head .icon-btn { width: 24px; height: 24px; border-radius: 6px; }
 
 /* ---------- panel ---------- */
 .panel {
-  position: fixed; top: 16px; right: 16px; bottom: 16px; width: min(400px, max(320px, 100vw - 440px));   /* 400px of working space, never squeezing the stage below 440px */
+  position: fixed; top: 16px; right: 16px; bottom: 16px; z-index: 3; width: min(400px, max(320px, 100vw - 440px));   /* 400px of working space, never squeezing the stage below 440px */
   display: flex; flex-direction: column;
   background: var(--ui-bg); border: 1px solid var(--ui-line); border-radius: 16px;
   box-shadow: 0 16px 48px rgba(0, 0, 0, 0.45);
@@ -500,6 +508,11 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
   .tl-body { max-height: 136px; padding: 8px; }
   .tl-rows { display: none; }
   .tl-list { display: grid; gap: 4px; }
+  /* no room over the stage: the card heads the sheet, as a plain block of it */
+  .kf-card {
+    position: static; z-index: auto; width: auto; max-height: none; margin: 16px 16px 8px; padding: 8px;
+    overflow: visible; background: none; border-radius: 8px; box-shadow: none;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0s !important; animation-duration: 0s !important; }

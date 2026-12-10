@@ -521,6 +521,7 @@ Intros always use `'design'` and `rel`, so a later panel edit, such as a new Sca
 | `light` | `{ azimuth, elevation }` or `{ timeOfDay }` | Manual or time mode, matching `light.mode` |
 | `atmosphere` | `{ intensity }` | |
 | `landReveal` | `{ amount }` | Drives the existing `reveal` value: the "draw on" effect |
+| `draw` | `{ amount, style }` | How much of the globe's grid, coastlines, dots and fill is drawn (0 to 1), and in which of seven styles. Needs the draw module (`#globe-draw`). See `2026-12-09-globe-draw-intro-design.md` |
 | `landStyle` | `{ style }` | Uses the existing pattern crossfade |
 | `theme` | `{ colors }` | Stores the full color set, not a theme id, because themes live only in the designer. The card shows the theme's name. Uses the existing color tweens |
 | `arcs` | `{ enabled }` | |
@@ -589,6 +590,7 @@ Every recipe ends on `'design'`.
 | Sunrise sweep | `light` azimuth swept across the globe into its designed angle (the sun is turned on if it is off) |
 | Fly to | `rotation` from the opposite side to the designed lat/lon, ease in-out |
 | Arc burst | `arcs` on at 0.3 s with a short `landReveal`, then the arcs settle into the designed count |
+| Draw: Single line / Spiral / Stipple / Sweep / Pole to pole / Ripple / Scatter | One `draw` from amount 0 to `'design'` in that style (4 s, 3 s, 3 s, then 2.5 s each), `markers` on at 85% and `arcs` on at the end. See `2026-12-09-globe-draw-intro-design.md` |
 
 ### 10.5 Timeline drawer (chosen layout: option A)
 
@@ -607,18 +609,23 @@ Every recipe ends on `'design'`.
   - Dragging a bar moves it, with a 0.1 s snap. Shift disables the snap.
   - Dragging a bar's edges changes `dur`.
   - Dragging the playhead scrubs. In the designer, scrubbing previews in place.
-  - Clicking selects. The selected keyframe's card ("Keyframe · Zoom") appears at the top of the side panel, with its value controls, Start, Length, Easing, Duplicate and Delete.
+  - Clicking selects. The selected keyframe's card ("Keyframe · Zoom") floats over the lower left of the stage, directly above the drawer and in line with its left edge, with its value controls, Start, Length, Easing, Duplicate and Delete. (Until 2026-12-09 it sat at the top of the side panel.)
+    - It is an overlay: showing it, editing in it and closing it never move or resize the globe.
+    - So selecting a keyframe no longer brings a hidden side panel back, which would move the globe. **[my call]**
+    - It is as tall as its rows, 384px wide (less when the stage is narrower), and 16px above the drawer. When the room above the drawer runs out it scrolls inside itself, and it stays below the stage's top row of controls. **[my call]**
+    - The End state's card is the same card, in the same place. **[my call]**
+    - The floating surfaces stack card, drawer, side panel, so the drawer's menus open over the card in a narrow window. In the page the card follows the drawer, so Tab leaves the lanes for the card. **[my call]**
 - **Keyboard:**
   - Space plays and pauses (when focus isn't in a text field)
-  - Delete removes the selected keyframe
+  - Delete removes the selected keyframe. A Draw intro's draw keyframe takes its whole intro with it, as Intro ▾ None would: its markers and arcs keyframes, the bracket and the intro's name go too, because they only finish the drawing. The card's Delete does the same, and Undo brings it all back
   - ← and → nudge it by 0.1 s, and Shift with an arrow nudges by 1 s
 - **The globe while the drawer is open:** the stage's bottom inset grows by the drawer's height through the existing `setInset()`, so the globe stays clear of it.
-- **Small screens (< 760px):** the drawer shows only the transport bar plus a list of keyframes. There are no lanes. **[my call]**
+- **Small screens (< 760px):** the drawer shows only the transport bar plus a list of keyframes. There are no lanes. **[my call]** There is no room over the stage either, so the card heads the bottom sheet, which opens for it. **[my call]**
 - **Turning it on:** the timeline is off until the first keyframe or intro is added. The **Timeline** button in the stage toolbar opens the drawer.
 
 ### 10.6 Exports (phase 4)
 
-- `animated-globe.js` = the core + `#globe-timeline` when `timeline.enabled` and there are keyframes.
+- `animated-globe.js` = the core + `#globe-timeline` when `timeline.enabled` and there are keyframes, + `#globe-draw` when one of those keyframes is a `draw`.
 - The integration prompt describes:
   - The playback mode
   - Loop with Delay pause

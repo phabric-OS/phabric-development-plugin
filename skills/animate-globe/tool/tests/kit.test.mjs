@@ -17,8 +17,17 @@ test('the engine file carries exactly the modules a design uses', () => {
   assert.ok(engineSource(ov).includes("name: 'overlays'"));
   assert.ok(engineSource(tl).length > engineSource(plain).length);
   assert.equal(engineSource(G.sanitize({ timeline: { enabled: true } })), engineSource(plain));   // no keyframes: no module
-  assert.deepEqual([...GlobeKit.MODULE_BLOCKS.map(m => m.id)], ['globe-overlays', 'globe-timeline']);
+  assert.deepEqual([...GlobeKit.MODULE_BLOCKS.map(m => m.id)], ['globe-overlays', 'globe-timeline', 'globe-draw']);
   assert.ok(strip(engineSource(plain)).length > 0);
+});
+test('the draw module is exported only for a design that draws', () => {
+  const kf = [{ type: 'draw', dur: 2, from: { amount: 0, style: 'sweep' }, to: { amount: 'design', style: 'sweep' } }];
+  const yes = G.sanitize({ timeline: { enabled: true, keyframes: kf } }), off = G.sanitize({ timeline: { enabled: false, keyframes: kf } });
+  const other = G.sanitize({ timeline: { enabled: true, keyframes: [{ type: 'opacity', from: { opacity: 0 }, to: { opacity: 'design' } }] } });
+  const has = c => engineSource(c).includes("name: 'draw'");
+  assert.deepEqual([has(yes), has(off), has(other), has(G.sanitize({}))], [true, false, false, false]);
+  assert.ok(engineSource(yes).indexOf("name: 'timeline'") < engineSource(yes).indexOf("name: 'draw'"), 'the timeline comes first');
+  assert.ok(engineSource(yes).includes('uDrawM') && !/\/\/ segments past the drawn part/.test(engineSource(yes)), 'the shader patch is carried, its code comments are not');
 });
 test('install-react writes the component folder and keeps a changed component', () => {
   const dir = mkdtempSync(join(tmpdir(), 'globe-react-'));
@@ -29,7 +38,7 @@ test('install-react writes the component folder and keeps a changed component', 
     const run = () => JSON.parse(execFileSync(process.execPath, [script, '--config', cfg, '--out', out], { encoding: 'utf8' }));
     const first = run();
     assert.deepEqual(readdirSync(out).sort(), ['AnimatedGlobe.tsx', 'animated-globe.d.ts', 'animated-globe.js', 'globe.config.json', 'index.ts']);
-    assert.equal(first.modules.overlays, true);
+    assert.equal(first.modules.overlays, true); assert.equal(first.modules.draw, false);
     assert.equal(JSON.parse(readFileSync(join(out, 'globe.config.json'), 'utf8')).land.style, 'hex');
     assert.ok(readFileSync(join(out, 'animated-globe.js'), 'utf8').startsWith('/* eslint-disable */\n// @ts-nocheck\n/*! Animated Globe'));
     writeFileSync(join(out, 'AnimatedGlobe.tsx'), '// mine');
