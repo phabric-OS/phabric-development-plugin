@@ -394,6 +394,169 @@ const checks = {
   }
 };
 
+/* ---- motion ---- */
+// Holds the motion clock at t seconds (and the weights at 1); undefined lets it run again.
+const pin = async (m, t) => { m.ctx.override('flareClock', t); await frames(3); };
+// A globe with Preview on never comes to rest: started, given time for its land, and emptied of everything but the flare.
+async function running(flare, more) {
+  const m = await start(deep(deep(BARE, { globe: { preview: true }, flare: Object.assign({ enabled: true, strength: 1 }, flare) }), more || {}));
+  try { await wait(1300); await hide(m); } catch (e) { gone(m); throw e; }
+  return m;
+}
+// How many pixels outside the edge change in some milliseconds.
+const changes = async (m, ms) => { const g = geo(m), p = await pixels(m); await wait(ms || 300); return diffs(p, await pixels(m), g, outside(g)); };
+// The flare's own uniform, read back from its program.
+const uniform = (m, name) => { const gl = m.ctx.gl, v = gl.getUniform(m.log.program, gl.getUniformLocation(m.log.program, name)); return typeof v === 'number' ? v : Array.from(v); };
+// Zero bleed while moving: each motion at each clock time, over a clear ocean and a solid one.
+async function bleedAt(motions, clocks, more) {
+  moving();
+  const m = await mount(deep(HEAVY, { flare: Object.assign({ strength: 1 }, more) }));
+  try {
+    const g = geo(m), bad = [];
+    for (const ocean of ['clear', 'solid']) {
+      await set(m, { ocean: { mode: ocean }, flare: { enabled: false } });
+      const off = await pixels(m);
+      await set(m, { flare: { enabled: true } });
+      for (const motion of motions) for (const t of clocks) {
+        m.globe.update({ flare: { motion: motion } });
+        await pin(m, t);
+        const on = await pixels(m), n = diffs(on, off, g, inside(g));
+        if (n) bad.push(motion + ' at ' + t + ' s, ' + ocean + ' ocean: ' + n + ' px');
+        if (diffs(on, off, g, outside(g)) < 100) bad.push(motion + ' at ' + t + ' s: nothing drawn outside');
+      }
+      await pin(m, undefined);
+    }
+    eq(bad, [], 'pixels inside the globe that a moving flare changed');
+  } finally { gone(m); }
+}
+// With Preview on a motion moves; with it off the flare comes to rest and the engine stops drawing.
+async function movesAndRests(motions, plain) {
+  moving();
+  for (const motion of motions) {
+    const m = await running({ motion: motion });
+    try {
+      const n = await changes(m);
+      ok(n > 50, motion + ': nothing moves with Preview on (' + n + ' px changed)');
+      m.globe.update({ globe: { preview: false } });
+      // the flare's weight eases to 0 in half a second; the globe's own turning takes about 2.5 s to wind down, with
+      // or without a flare, and the engine draws until it has
+      await wait(3200);
+      await settle(m);
+      const calls = m.log.under;
+      await wait(400);
+      eq(m.log.under, calls, motion + ': the engine keeps drawing a flare at rest');
+      if (plain) {                                                   // a motion with no structure of its own rests as the plain glow
+        const rest = await pixels(m);
+        await set(m, { flare: { motion: 'none' } });
+        ok(same(rest, await pixels(m)), motion + ': at rest it should be the still glow');
+      }
+    } finally { gone(m); }
+  }
+}
+const MOVERS = ['flicker', 'breathe', 'pulse'];
+Object.assign(checks, {
+  async 'no-bleed-motions'() { await bleedAt(MOVERS, [0, 0.37, 2.1, 7.9]); },
+  async 'moves-and-rests'() { await movesAndRests(MOVERS, true); },
+  // Strength 0 is the still pose even with Preview on, and a held clock is a held picture.
+  async 'strength-and-clock'() {
+    moving();
+    for (const motion of MOVERS) {
+      const m = await running({ motion: motion, strength: 0 });
+      try {
+        eq(await changes(m), 0, motion + ': pixels that change at strength 0');
+        m.globe.update({ flare: { strength: 1, detail: 1 } });
+        await pin(m, 3.3);
+        const a = await pixels(m), g = geo(m);
+        eq(await changes(m), 0, motion + ': pixels that change while the clock is held');
+        await pin(m, 4.4);
+        ok(diffs(a, await pixels(m), g, outside(g)) > 50, motion + ': two clock times should be two pictures');
+        await pin(m, 3.3);
+        ok(same(a, await pixels(m)), motion + ': the same clock time should be the same picture');
+      } finally { gone(m); }
+    }
+  },
+  // needs reduced motion emulated: nothing moves, and a held clock is ignored
+  async 'moves-still'() {
+    ok(still(), 'this check needs reduced motion emulated');
+    for (const motion of MOVERS) {
+      const m = await running({ motion: motion });
+      try {
+        const a = await pixels(m);
+        eq(await changes(m, 500), 0, motion + ': pixels that change under reduced motion');
+        await pin(m, 5);
+        ok(same(a, await pixels(m)), motion + ': a held clock changed the still pose');
+        await set(m, { flare: { motion: 'none' } });
+        ok(same(a, await pixels(m)), motion + ': under reduced motion it should be the still glow');
+      } finally { gone(m); }
+    }
+  },
+  // Two globes on one page, each with its own motion; destroying one leaves the other running.
+  async 'two-globes'() {
+    moving();
+    const a = await running({ motion: 'flicker' }), b = await running({ motion: 'pulse' });
+    try {
+      b.el.style.left = '420px';
+      ok(await changes(a) > 50 && await changes(b) > 50, 'both globes should move');
+      eq([uniform(a, 'uMotion'), uniform(b, 'uMotion')], [1, 6], 'each globe\'s own motion');
+      const said = await errorsDuring(async () => { gone(a); await wait(200); ok(await changes(b) > 50, 'the second globe stopped when the first was destroyed'); });
+      eq(said, [], 'console errors');
+      eq(b.globe.getStats().status, 'ready', 'status of the second');
+    } finally { gone(a); gone(b); }
+  },
+  // A tab left open for days: the picture is whole and still changes.
+  async 'long-clock'() {
+    moving();
+    for (const motion of ['flicker', 'pulse']) {
+      const m = await mount(deep(BARE, { flare: { enabled: true, motion: motion, strength: 1, detail: 1 } }));
+      try {
+        await hide(m);
+        const g = geo(m);
+        await pin(m, 1e6);
+        const a = await pixels(m);
+        await pin(m, 1e6 + 0.5);
+        let lit = 0;
+        each(a, g, (d, i) => { if (d > g.R + 1 && a.data[i + 3] > 8) lit++; });
+        ok(lit > 500, motion + ': no flare at a clock of a million seconds (' + lit + ' px)');
+        ok(diffs(a, await pixels(m), g, outside(g)) > 50, motion + ': the picture no longer changes at a clock of a million seconds');
+      } finally { gone(m); }
+    }
+  },
+  async 'restore-moving'() {
+    moving();
+    const m = await mount(deep(BARE, { flare: { enabled: true, motion: 'pulse', strength: 1, detail: 1 } }));
+    try {
+      await hide(m);
+      await pin(m, 1.3);
+      const before = await pixels(m), g = geo(m), ext = m.ctx.gl.getExtension('WEBGL_lose_context');
+      ok(!!ext, 'this browser cannot lose a context on request');
+      await errorsDuring(async () => {
+        ext.loseContext(); await wait(200);
+        ext.restoreContext();
+        await until(() => m.globe.getStats().status === 'ready', 6000, 'the globe to come back');
+      });
+      await wait(1200); await hide(m);
+      eq(diffs(await pixels(m), before, g, outside(g)), 0, 'pixels outside the edge that differ after the restore');
+    } finally { gone(m); }
+  },
+  // A flare keyframe eases the intensity: gone at 0, the design at the end.
+  async 'keyframe-fades'() {
+    moving();
+    const design = deep(BARE, { flare: { enabled: true, motion: 'none', intensity: 1.2 } });
+    const ref = await mount(design);
+    let want = null;
+    try { await hide(ref); want = await pixels(ref); } finally { gone(ref); }
+    const m = await mount(deep(design, { timeline: { enabled: true, keyframes: [{ type: 'flare', at: 0, dur: 2, ease: 'linear', from: { intensity: 0 }, to: { intensity: 'design' } }] } }), { timeline: 'manual' });
+    try {
+      await hide(m);
+      const lit = async t => { m.globe.timeline.seek(t); await frames(3); const p = await pixels(m); let n = 0; for (let i = 3; i < p.data.length; i += 4) n += p.data[i]; return [n, p]; };
+      const a = await lit(0), b = await lit(1), c = await lit(2);
+      eq(a[0], 0, 'light at the start of the keyframe');
+      ok(b[0] > c[0] * 0.2 && b[0] < c[0] * 0.8, 'halfway the flare should be partly there: ' + b[0] + ' of ' + c[0]);
+      ok(same(c[1], want), 'at the end of the keyframe the frame should be the design\'s');
+    } finally { gone(m); }
+  }
+});
+
 export async function run(names) {
   const out = { pass: 0, fail: [] };
   for (const name of names || Object.keys(checks)) {
