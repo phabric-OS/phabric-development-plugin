@@ -4583,32 +4583,71 @@ uniform vec4 uRect;
 void main() { gl_Position = vec4(uRect.xy + aCorner * uRect.zw, 0.0, 1.0); }`;
 // uLook: strength, thickness, how fast the halo falls away, gradient. uUnder: where the under glow pools (x, y) and how
 // much of it. uSun: the sun in view space, and how far the flare respects it. uSig: gain, reach, k, detail (signals).
-// uMotion: the motion's number. uTime: the motion clock. uRing: the phase of each ring in flight, or -1.
-// vn: smooth noise, 0..1, that repeats every `per` along x, so it can run round the ring without a seam.
+// uMot: the motion's number, the motion clock, the seed, and how much of the motion's own structure shows.
+// uFlow: where the wind blows to (x, y), and the design's strength. uRing: the phase of each ring in flight, or -1.
+// uEv: the eruptions in flight, each (angle, half-width or minus a loop's, age, size); size 0 is an empty slot.
+// vn: smooth noise, 0..1, that repeats every `per` along x, so it can run round the ring without a seam. fbm: three
+// octaves of it.
+//
+// Solar flare (motion 3). The corona is noise stretched along the radius and carried outward by the clock, bent by a
+// second noise so it boils: it brightens and dims the halo in patches and shortens its reach here and there. The rays
+// lengthen the reach, up to 2.8 times, at angles the seed picks. An eruption is a loop or a jet. A loop is a ring
+// centered on the edge that grows, then thins: the mask hides its inner half, which leaves an arch. A jet is a tongue
+// that narrows to its tip, and a head that starts at the tip, leaves it and travels on as a widening arc.
 const FS = `#version 300 es
 precision highp float;
 uniform vec2 uCenter;
-uniform float uRadius, uMotion, uTime, uSeed;
-uniform vec3 uCol, uColIn, uUnder;
-uniform vec4 uLook, uSun, uSig, uRing;
+uniform float uRadius;
+uniform vec3 uCol, uColIn, uUnder, uFlow;
+uniform vec4 uLook, uSun, uSig, uRing, uMot, uEv[6];
 out vec4 o;
-float hash(vec2 p) { vec3 a = fract(p.xyx * 0.1031 + uSeed * 0.071); a += dot(a, a.yzx + 33.33); return fract((a.x + a.y) * a.z); }
+float hash(vec2 p) { vec3 a = fract(p.xyx * 0.1031 + uMot.z * 0.071); a += dot(a, a.yzx + 33.33); return fract((a.x + a.y) * a.z); }
 float vn(vec2 p, float per) {
   vec2 i = floor(p), f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
   float a = mod(i.x, per), b = mod(i.x + 1.0, per);
   return mix(mix(hash(vec2(a, i.y)), hash(vec2(b, i.y)), f.x), mix(hash(vec2(a, i.y + 1.0)), hash(vec2(b, i.y + 1.0)), f.x), f.y);
 }
+float fbm(vec2 p, float per) {
+  float s = 0.0, a = 0.5;
+  for (int i = 0; i < 3; i++) { s += a * vn(p, per); p *= 2.0; per *= 2.0; a *= 0.5; }
+  return s / 0.875;
+}
 void main() {
   vec2 q = (gl_FragCoord.xy - uCenter) / uRadius;
   float d = length(q), mask = clamp((d - 1.0) * uRadius + 0.5, 0.0, 1.0);
   if (mask <= 0.0) { o = vec4(0.0); return; }
   vec2 dir = q / d;
-  int m = int(uMotion + 0.5);
-  float h = max(d - 1.0, 0.0), T = uLook.y, x = h / (T * uSig.y), fade = max(1.0 - x, 0.0), k = uSig.z, gain = uSig.x;
-  float ring = atan(q.x, q.y) / 6.2832 + 0.5;
-  float glow = 0.78 * fade * fade * exp(-uLook.z * x) + 0.4 * exp(-h / 0.014);
-  if (m == 1) gain *= 1.0 + k * uSig.w * 1.3 * (vn(vec2(ring * 9.0, uTime * 2.4), 9.0) - 0.55);
+  int m = int(uMot.x + 0.5);
+  float h = max(d - 1.0, 0.0), T = uLook.y, k = uSig.z, gain = uSig.x, reach = uSig.y, tm = uMot.y;
+  float ang = atan(q.x, q.y), ring = ang / 6.2832 + 0.5, add = 0.0, core = 0.0;
+  if (m == 1) gain *= 1.0 + k * uSig.w * 1.3 * (vn(vec2(ring * 9.0, tm * 2.4), 9.0) - 0.55);
+  if (m == 3) {
+    float S = uFlow.z * uMot.w, y = h / (0.1 + 0.5 * T), r = vn(vec2(ring * 10.0 + tm * 0.025, 0.5), 10.0), far = max(1.0 - h / (T * (1.0 + 1.8 * uSig.w)), 0.0);
+    float n = fbm(vec2(ring * 48.0 + 1.6 * vn(vec2(ring * 7.0, y * 0.7 + tm * 0.3), 7.0), y - tm * 0.9), 48.0);
+    gain *= 1.0 + S * (n - 0.5);
+    add = max(1.5 * n - 0.5 - h / T, 0.0);
+    add = 2.5 * S * add * add + uSig.w * uMot.w * r * r * far * far * (0.3 + n);
+    for (int i = 0; i < 6; i++) {
+      vec4 e = uEv[i];
+      if (e.w <= 0.0) continue;
+      float t = e.z, s = e.w, up = 1.0 - exp(-t * 6.0), cool = 1.0 - t, v;
+      if (e.y < 0.0) {
+        vec2 c = vec2(sin(e.x), cos(e.x)), p = q - c;
+        v = length(vec2(dot(p, vec2(c.y, -c.x)) / e.y, dot(p, c) / s)) - up + 0.25 * (n - 0.5);
+        v = exp(-v * v / ((0.004 * cool + 0.0006) * (0.3 + 1.4 * n))) * min(cool * 2.5, 1.0);
+      } else {
+        float da = abs(mod(ang - e.x + 0.3 * sin(e.x * 9.0) * h + 3.1416, 6.2832) - 3.1416) / e.y, a = 1.5 + 2.5 * t;
+        v = (h - s * (up + 0.4 * t)) / (s * (0.06 + 0.1 * t));
+        v = 2.0 * max((0.55 + 0.9 * n) * exp(-da * da) - h / (s * up + 0.0001), 0.0) * cool + 0.4 * exp(-v * v - da * da / (a * a)) * cool;
+      }
+      v *= min(t * 12.0, 1.0);
+      add += k * 1.6 * v;
+      core = max(core, v);
+    }
+  }
+  float x = h / (T * reach), fade = max(1.0 - x, 0.0);
+  float glow = 0.78 * fade * fade * exp(-uLook.z * x) + 0.4 * exp(-h / 0.014) + add;
   if (m == 6) for (int i = 0; i < 4; i++) {
     float p = uRing[i], e = (h - p * 1.6 * T) / (T * (0.05 + 0.2 * p));
     if (p >= 0.0) glow += k * (1.0 - p) * (1.0 - p) * exp(-e * e);
@@ -4617,11 +4656,11 @@ void main() {
   float under = pow(max(1.0 - max(length(q - uUnder.xy * (0.1 + 0.3 * T)) - 0.92, 0.0) / (T * 1.8 + 0.06), 0.0), 2.5) * uUnder.z
     * mix(1.0, 0.25 + 0.75 * smoothstep(-0.6, 0.4, dot(dir, uUnder.xy)), uSun.w);
   float a = clamp(uLook.x * (glow * lit * gain + under), 0.0, 1.0);
-  vec3 c = mix(uCol, uColIn, uLook.w * (1.0 - smoothstep(0.0, 0.35, x)) * min(gain, 1.0));
+  vec3 c = mix(uCol, uColIn, uLook.w * max((1.0 - smoothstep(0.0, 0.35, x)) * min(gain, 1.0), min(core, 1.0)));
   float grain = (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0 * smoothstep(0.0, 0.004, a);
   o = vec4(c * a + grain, a) * mask;
 }`;
-const UNIFORMS = ['uRect', 'uCenter', 'uRadius', 'uCol', 'uColIn', 'uLook', 'uUnder', 'uSun', 'uSig', 'uMotion', 'uTime', 'uSeed', 'uRing'];
+const UNIFORMS = ['uRect', 'uCenter', 'uRadius', 'uCol', 'uColIn', 'uLook', 'uUnder', 'uSun', 'uSig', 'uMot', 'uFlow', 'uRing', 'uEv'];
 // Seconds each switch takes to ease: the whole flare, its gradient, its under glow, how far it respects the sun.
 const EASE = { on: 0.45, grad: 0.3, under: 0.4, sun: 0.4 };
 
@@ -4691,8 +4730,12 @@ function init(ctx) {
       set('uLook', f.intensity * sw.on, f.thickness, 9 - 7.8 * f.softness, sw.grad);
       set('uUnder', ux, uy, sw.under); set('uSun', sun[0], sun[1], sun[2], sw.sun);
       set('uSig', sig.gain, sig.reach, sig.k, sig.detail);
-      set('uMotion', sig.motion); set('uTime', now.clock % 3600); set('uSeed', f.seed);   // the shader's clock stays small, so its noise stays fine
+      set('uMot', sig.motion, now.clock % 3600, f.seed, now.shape);   // the shader's clock stays small, so its noise stays fine
+      set('uFlow', sig.wind[0], sig.wind[1], f.strength);
       set('uRing', ...[0, 1, 2, 3].map(i => (i < sig.rings.length ? sig.rings[i] : -1)));
+      const ev = new Float32Array(24);
+      sig.events.forEach((e, i) => ev.set([e.angle, e.kind ? -e.width : e.width, e.age, e.size * sig.w], i * 4));
+      gl.uniform4fv(u.uEv, ev);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     },
     restore() { prog = null; failed = false; },                      // the program went with the old context

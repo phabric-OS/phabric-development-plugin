@@ -137,6 +137,17 @@ async function noBleed(m, what) {
   eq(diffs(on, off, g, inside(g)), 0, what + ': pixels inside the globe that the flare changed');
   ok(diffs(on, off, g, outside(g)) > 100, what + ': the flare drew nothing outside the edge');
 }
+// The flare ends before the distance extent() gives, so the quad sized from it cuts nothing off: no pixel is lit past
+// it, and none within three pixels of it is more than barely lit.
+async function withinExtent(m, what) {
+  const p = await pixels(m), g = geo(m), f = m.globe.getConfig().flare, far = g.R * (1 + G().flare.util.extent(f)) + 2;
+  let beyond = 0, cut = 0, lit = 0;
+  each(p, g, (d, i) => { const a = p.data[i + 3]; if (!a) return; if (d > far) beyond++; else if (d > far - 3 && a > 1) cut++; else if (d > g.R + 1) lit++; });
+  what += ' (extent ' + (far - g.R).toFixed(1) + ' px)';
+  ok(far < Math.hypot(g.W, g.H) / 2 - 20, what + ': the box is too small to see past the extent');
+  eq([beyond, cut], [0, 0], what + ': pixels lit past the extent, and pixels cut off at it');
+  ok(lit > 100, what + ': the flare drew nothing');
+}
 // What must hold along one line for the Still motion (spec 5.4): nothing inside, the brightest point at the edge,
 // and no rise from there outward. Returns what is wrong, or ''.
 function crisp(line, R) {
@@ -262,13 +273,7 @@ const checks = {
       await hide(m);
       for (const more of [{}, { underGlow: true }, { underGlow: false, thickness: 0.02 }]) {
         m.globe.update({ flare: more }); await wait(650);
-        const p = await pixels(m), g = geo(m), f = m.globe.getConfig().flare, far = g.R * (1 + G().flare.util.extent(f)) + 2;
-        let beyond = 0, cut = 0, lit = 0;
-        each(p, g, (d, i) => { const a = p.data[i + 3]; if (!a) return; if (d > far) beyond++; else if (d > far - 3 && a > 1) cut++; else if (d > g.R + 1) lit++; });
-        const what = JSON.stringify(more) + ' (extent ' + (far - g.R).toFixed(1) + ' px)';
-        ok(far < Math.hypot(g.W, g.H) / 2 - 20, what + ': the box is too small to see past the extent');
-        eq([beyond, cut], [0, 0], what + ': pixels lit past the extent, and pixels cut off at it');
-        ok(lit > 100, what + ': the flare drew nothing');
+        await withinExtent(m, JSON.stringify(more));
       }
     } finally { gone(m); }
   },
@@ -497,7 +502,7 @@ Object.assign(checks, {
     try {
       b.el.style.left = '420px';
       ok(await changes(a) > 50 && await changes(b) > 50, 'both globes should move');
-      eq([uniform(a, 'uMotion'), uniform(b, 'uMotion')], [1, 6], 'each globe\'s own motion');
+      eq([uniform(a, 'uMot')[0], uniform(b, 'uMot')[0]], [1, 6], 'each globe\'s own motion');
       const said = await errorsDuring(async () => { gone(a); await wait(200); ok(await changes(b) > 50, 'the second globe stopped when the first was destroyed'); });
       eq(said, [], 'console errors');
       eq(b.globe.getStats().status, 'ready', 'status of the second');
@@ -553,6 +558,122 @@ Object.assign(checks, {
       eq(a[0], 0, 'light at the start of the keyframe');
       ok(b[0] > c[0] * 0.2 && b[0] < c[0] * 0.8, 'halfway the flare should be partly there: ' + b[0] + ' of ' + c[0]);
       ok(same(c[1], want), 'at the end of the keyframe the frame should be the design\'s');
+    } finally { gone(m); }
+  }
+});
+
+/* ---- solar flare ---- */
+// A thin, even corona, so an eruption stands alone above it.
+const SOLAR = { motion: 'solar', strength: 1, detail: 0, eruptions: 1, eruptionSize: 1, thickness: 0.1 };
+const ERUPT = { seed: 1, eruptions: 1, eruptionSize: 1 };              // what events() reads, as the checks set it
+const apart = (a, b) => Math.abs(((a - b + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
+// A clock time at which an eruption of one kind (0 a jet, 1 a loop) is in flight, large, at about 0.4 of its life, with
+// no other within 1.2 radians of it. take(e, clock): one more thing to ask of it. Gives { clock, e }.
+function eruptionAt(kind, sun, take) {
+  const ev = G().flare.util.events;
+  for (let t = 1; t < 1800; t += 0.05) {
+    const all = ev(ERUPT, t, sun || null), e = all.find(v => v.kind === kind && v.size >= 0.4 && Math.abs(v.age - 0.4) < 0.03);
+    if (e && all.every(v => v === e || apart(v.angle, e.angle) > 1.2) && (!take || take(e, t))) return { clock: t, e: e };
+  }
+  throw new Error('no ' + (kind ? 'loop' : 'jet') + ' like that in half an hour of eruptions');
+}
+// The brightest alpha at each height above the edge, within a quarter of a radian of an eruption's own line (a jet
+// may lean), for heights between two given in eruption sizes, a pixel apart.
+function heights(p, g, e, from, to) {
+  const out = [];
+  for (let d = g.R * (1 + from * e.size); d <= g.R * (1 + to * e.size); d++) {
+    let top = 0;
+    for (let a = e.angle - 0.25; a <= e.angle + 0.25; a += 0.6 / d) {
+      const x = Math.floor(g.cx + Math.sin(a) * d), y = Math.floor(g.cy - Math.cos(a) * d);
+      if (x >= 0 && y >= 0 && x < p.w && y < p.h) top = Math.max(top, p.data[(y * p.w + x) * 4 + 3]);
+    }
+    out.push(top);
+  }
+  return out;
+}
+const along = (p, g, e, from, to) => Math.max(...heights(p, g, e, from, to));
+const dimmest = (p, g, e, from, to) => Math.min(...heights(p, g, e, from, to));
+const solarClocks = () => [eruptionAt(0).clock, eruptionAt(1).clock, 3.3, 41.7];
+Object.assign(checks, {
+  // At rest the corona stands still: even when strength and rays are 0, patched by strength, rayed by detail, and
+  // without an eruption however many are asked for.
+  async 'solar-still'() {
+    moving();
+    const T = 0.3, m = await mount(deep(BARE, { flare: { enabled: true, motion: 'none', intensity: 2, softness: 1, thickness: T, strength: 0, detail: 0, eruptions: 1, eruptionSize: 1 } }));
+    try {
+      await hide(m);
+      const g = geo(m), plain = await pixels(m);
+      // how much the alpha varies round a circle half a thickness above the edge, against the plain glow's there
+      const spread = async () => {
+        const p = await pixels(m);
+        let lo = 99, hi = 0;
+        each(p, g, (d, i) => { if (d < g.R * (1 + 0.45 * T) || d > g.R * (1 + 0.55 * T)) return; const r = p.data[i + 3] / plain.data[i + 3]; if (r < lo) lo = r; if (r > hi) hi = r; });
+        return (hi - lo) / hi;
+      };
+      await set(m, { flare: { motion: 'solar' } });
+      const even = await spread();
+      ok(even < 0.03, 'with strength and rays at 0 the corona should be even: it varies by ' + (even * 100).toFixed(1) + '%');
+      ok(diffs(await pixels(m), plain, g, outside(g)) === 0, 'at rest there should be no eruption, and with strength and rays at 0 the still pose is the plain glow');
+      await set(m, { flare: { detail: 1 } });
+      const rays = await spread();
+      ok(rays >= 0.15, 'with rays at 1 the corona should vary by 15% or more: ' + (rays * 100).toFixed(1) + '%');
+      await set(m, { flare: { detail: 0, strength: 1 } });
+      const patches = await spread();
+      ok(patches >= 0.1, 'strength should give the corona patches: it varies by ' + (patches * 100).toFixed(1) + '%');
+      m.globe.update({ globe: { preview: true } });
+      await wait(1300);
+      ok(await changes(m) > 50, 'with Preview on the corona should stream');
+    } finally { gone(m); }
+  },
+  // A jet is a tongue with light all the way up it; a loop is an arch, hollow beneath its top. With eruptions at 0
+  // there is neither.
+  async 'solar-erupts'() {
+    moving();
+    const m = await mount(deep(BARE, { globe: { scale: 0.5 }, flare: Object.assign({ enabled: true }, SOLAR) }));
+    try {
+      await hide(m);
+      const g = geo(m);
+      for (const kind of [0, 1]) {
+        const at = eruptionAt(kind), e = at.e, name = (kind ? 'loop' : 'jet') + ' at ' + at.clock.toFixed(2) + ' s';
+        await pin(m, at.clock);
+        const p = await pixels(m), top = along(p, g, e, 0.5, 1.3);
+        ok(top > 40, name + ': no light along its line (brightest alpha ' + top + ')');
+        if (kind) ok(along(p, g, e, 0.3, 0.45) < top * 0.3, name + ': an arch should be hollow beneath its top: ' + along(p, g, e, 0.3, 0.45) + ' against ' + top);
+        else ok(dimmest(p, g, e, 0.3, 0.6) > 10, name + ': a tongue should be lit all the way up: dimmest alpha ' + dimmest(p, g, e, 0.3, 0.6));
+        m.globe.update({ flare: { eruptions: 0 } }); await frames(3);
+        eq(along(await pixels(m), g, e, 0.5, 1.3), 0, name + ': light along its line with eruptions at 0');
+        m.globe.update({ flare: { eruptions: 1 } }); await frames(3);
+      }
+    } finally { gone(m); }
+  },
+  async 'solar-no-bleed'() { await bleedAt(['solar'], solarClocks(), { detail: 1, eruptions: 1, eruptionSize: 1 }); },
+  async 'solar-extent'() {
+    moving();
+    const m = await mount(deep(BARE, { globe: { scale: 0.4 }, flare: { enabled: true, motion: 'solar', intensity: 2, softness: 1, thickness: 0.3, strength: 1, detail: 1, eruptions: 1, eruptionSize: 1 } }));
+    try {
+      await hide(m);
+      for (const t of solarClocks()) { await pin(m, t); await withinExtent(m, 'solar at ' + t.toFixed(2) + ' s'); }
+      m.globe.update({ flare: { detail: 0, thickness: 0.05 } });
+      for (const t of solarClocks()) { await pin(m, t); await withinExtent(m, 'thin, no rays, at ' + t.toFixed(2) + ' s'); }
+    } finally { gone(m); }
+  },
+  // With the sun at the right and Respect sun on, more eruptions start on the right, and the module draws them there.
+  async 'solar-sun'() {
+    moving();
+    const m = await mount(deep(BARE, { globe: { scale: 0.5 }, light: { enabled: true, mode: 'manual', azimuth: 90, elevation: 0 }, flare: Object.assign({ enabled: true, respectSun: true }, SOLAR) }));
+    try {
+      await hide(m);
+      const g = geo(m), sun = m.ctx.state().sunView, ev = G().flare.util.events, seen = new Set();
+      ok(sun[0] > 0.5, 'the sun should be at the right: ' + Array.from(sun));
+      let right = 0, left = 0;
+      for (let t = 0; t < 60; t += 0.25) for (const e of ev(ERUPT, t, sun)) if (!seen.has(e.id)) { seen.add(e.id); if (Math.sin(e.angle) > 0) right++; else left++; }
+      ok(seen.size >= 20 && right > left * 1.5, 'eruptions that start on the right and on the left in 60 s: ' + right + ' and ' + left);
+      // an eruption that the sun moved: lit where it is with the sun, dark where it would be without
+      const twin = (e, t) => ev(ERUPT, t, null).find(v => v.id === e.id);
+      const at = eruptionAt(0, sun, (e, t) => Math.sin(e.angle) > 0.5 && apart(twin(e, t).angle, e.angle) > 1 && ev(ERUPT, t, sun).every(v => apart(v.angle, twin(e, t).angle) > 0.6));
+      await pin(m, at.clock);
+      const p = await pixels(m), there = along(p, g, at.e, 0.5, 1.3), not = along(p, g, twin(at.e, at.clock), 0.5, 1.3);
+      ok(there > 40 && not === 0, 'the module should draw the eruption on the sun\'s side: alpha ' + there + ' there, ' + not + ' where it would be without a sun');
     } finally { gone(m); }
   }
 });

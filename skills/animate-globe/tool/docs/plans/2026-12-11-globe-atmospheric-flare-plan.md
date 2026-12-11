@@ -315,7 +315,7 @@ Browser checks to add:
 - [ ] **Step 2:** Run. Expected: fail.
 - [ ] **Step 3:** Implement the three layers of 5.6: the corona's stretched, bent, outward-streaming noise; the rays; the jet (tongue, bright head that leaves and travels on as a thinning arc) and the loop (part of a circle centred on the edge); the flash through `gain` in `signals`. With the gradient on, eruption cores take `uColIn`.
 - [ ] **Step 4:** Run. Expected: pass. Tune by eye from screenshots at `eruptions` 0.1, 0.4 and 1 and `eruptionSize` 0.2, 0.5 and 1, on a dark and on a light theme: jets must read as plasma leaving the surface, loops as arches, and neither as a blob.
-- [ ] **Step 5:** Measure: in the designer at its default size, note `getStats().fps` with the flare off and with Solar flare moving (Preview on, `eruptions` 1). Record both here: flare off ____ fps, Solar flare ____ fps. More than 5% apart: cut an octave or shrink the quad before going on.
+- [ ] **Step 5:** Measure: in the designer at its default size, note `getStats().fps` with the flare off and with Solar flare moving (Preview on, `eruptions` 1). Record both here: flare off 60.0 fps, Solar flare 60.0 fps (2026-12-11, designer at 1495 x 1065, globe radius 479 px, DPR 1, Solar flare with strength, rays, eruptions and eruption size all at 1; `benchmark(200)` 4.9 to 6.1 ms a frame with the flare off, 7.7 to 7.8 ms with it). More than 5% apart: cut an octave or shrink the quad before going on.
 - [ ] **Step 6:** `npm run build`, `npm test` (the 16,000 cap). Commit: `animate-globe: the Solar flare motion`.
 
 ### Task 7: Aurora and Solar wind
