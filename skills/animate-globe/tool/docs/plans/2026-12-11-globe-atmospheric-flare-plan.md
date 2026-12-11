@@ -421,7 +421,7 @@ In the install-react test: `assert.equal(first.modules.flare, false);`. Browser:
 
 ### Task 11: Gate
 
-- [ ] **Step 1:** `npm run build`, `npm test`. Expected: all pass. Note the three sizes here: core ____ (cap ____), timeline ____ (under 18,000), flare ____ (at most 16,000).
+- [ ] **Step 1:** `npm run build`, `npm test`. Expected: all pass. Note the three sizes here: core 116,546 (cap 116,600 in the test, of the 117,228 allowed), timeline 17,645 (under 18,000), flare 13,643 (at most 16,000). Measured 2026-12-11, comments stripped.
 - [ ] **Step 2:** Serve. Run all four browser suites. Expected: `flare.browser.mjs` all pass (the reduced-motion checks with it emulated, the others with it off); the other three fail only where Task 0 recorded.
 - [ ] **Step 3:** The React component is not changed, so no scratch app. Run `install-react.mjs` with a flare design into a scratch folder: `modules.flare` is true and `animated-globe.js` holds `name: 'flare'`. If `npx tsc` is at hand, `tsc --noEmit --strict` on a one-line file that imports the folder's `animated-globe.d.ts` and assigns `{ flare: { motion: 'solar' } }` to a `GlobeConfigInput`; if it is not, say so in the report.
 - [ ] **Step 4:** `skills/animate-globe/SKILL.md`: read it against the tool; change it only if a command, file or answer it names changed.
