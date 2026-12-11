@@ -9,6 +9,7 @@ export const SCRIPTS = {
   'globe-overlays': 'src/engine/globe-overlays.js',
   'globe-timeline': 'src/engine/globe-timeline.js',
   'globe-draw': 'src/engine/globe-draw.js',
+  'globe-flare': 'src/engine/globe-flare.js',
   'globe-lib': 'src/designer/globe-lib.js',
   'globe-kit': 'src/export/kit.js',
   'globe-app': 'src/designer/globe-app.js'
