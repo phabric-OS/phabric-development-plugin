@@ -56,7 +56,8 @@ const allThemes = () => THEMES.concat(userThemes);
 const findTheme = id => allThemes().find(t => t.id === id) || null;
 // a name already on the list, in any letter case, is taken, so no two themes read the same
 const themeTaken = id => { const low = String(id).toLowerCase(); return low === 'custom' || allThemes().some(t => t.id.toLowerCase() === low || t.name.toLowerCase() === low); };
-const sameColors = (a, b) => COLOR_KEYS.every(k => a[k] === b[k]);
+// The flare's two colors are theme colors, but a theme saved before them has neither: it matches on the colors it has.
+const sameColors = (a, b) => GlobeLib.sameColors(a, b, COLOR_KEYS);
 // The id of the theme these colors belong to, or 'custom' once any color has been edited.
 function themeFor(colors, preferred) {
   const p = preferred ? findTheme(preferred) : null;
@@ -65,6 +66,13 @@ function themeFor(colors, preferred) {
   return t ? t.id : 'custom';
 }
 const themeName = id => { const t = findTheme(id); return t ? t.name : 'Custom'; };
+// A design as it was given (a link, an import, a template), made whole. sanitize fills each gap with its default; a
+// flare color the design left out comes from its theme instead, so a design saved before the flare keeps its theme.
+function designOf(raw, notes) {
+  const c = G.sanitize(raw, notes);
+  c.colors = GlobeLib.fillFlareColors(raw, c.colors, allThemes());
+  return c;
+}
 
 const STYLES = [
   ['dots', 'Dots'], ['outline', 'Outline'], ['solid', 'Solid'],
@@ -121,7 +129,7 @@ function styleIcon(id) {
 /* ---------- state ---------- */
 const stage = $('stage'), panel = $('panel'), panelBody = $('panel-body'), toasts = $('toasts');
 const mqSmall = matchMedia('(max-width: 760px)'), mqStill = matchMedia('(prefers-reduced-motion: reduce)');
-let cfg = G.sanitize(readLink() || {});
+let cfg = designOf(readLink() || {});
 cfg.theme = themeFor(cfg.colors, cfg.theme);
 let globe = null, forceMotion = false, saveTimer = 0, statsTimer = 0;
 const binds = [];                                                  // every row: { el, when(cfg), sync() }
@@ -159,7 +167,7 @@ function apply(patch, o) {
 // Swaps in a whole config (reset, import, undo).
 function replaceConfig(next, o) {
   tlSel = null;                                                    // a keyframe of the design that is leaving
-  cfg = G.sanitize(next);
+  cfg = designOf(next);
   cfg.theme = themeFor(cfg.colors, cfg.theme);
   globe.update(cfg, Object.assign({ replace: true }, o));
   refresh();
@@ -1285,7 +1293,8 @@ async function listTemplates() {
   if (bad && bad !== tpl.reported) toast(res.errors.length + (res.errors.length === 1 ? ' template couldn\'t' : ' templates couldn\'t') + ' be read: ' + bad + '.');
   tpl.reported = bad;
 }
-// Themes saved into the folder come back on the next visit. Colors that are missing or not hex fall back to the defaults.
+// Themes saved into the folder come back on the next visit. Colors that are missing or not hex fall back to the defaults,
+// except the flare's two: a theme saved before them stays without, and applying it leaves the flare's colors alone.
 async function loadThemes() {
   let list = [];
   try { list = await store().readThemes(); } catch (e) { return; }
@@ -1294,7 +1303,7 @@ async function loadThemes() {
     const id = t.id.trim().slice(0, 24), name = t.name.trim().slice(0, 24) || id;
     if (!id || themeTaken(id) || themeTaken(name)) continue;
     const colors = {};
-    COLOR_KEYS.forEach(k => { colors[k] = normHex(t.colors[k]) || DEF.colors[k]; });
+    COLOR_KEYS.forEach(k => { const v = normHex(t.colors[k]); if (v) colors[k] = v; else if (GlobeLib.FLARE_COLORS.indexOf(k) < 0) colors[k] = DEF.colors[k]; });
     userThemes.push({ id: id, name: name, colors: colors });
     added++;
   }
@@ -1361,7 +1370,7 @@ async function openTemplateFiles(files) {
   if (data === null || typeof data !== 'object' || Array.isArray(data)) { toast('Couldn\'t open ' + f.name + ': it isn\'t valid JSON.'); return; }
   const name = data.meta && typeof data.meta.name === 'string' && data.meta.name ? data.meta.name : f.name.replace(/(\.config)?\.json$/i, '');
   const joined = await GlobeLib.joinLogos(data, async n => { const lf = files.find(x => x.name === n); return lf ? lf.text() : null; });
-  applyTemplate(name, G.sanitize(joined.data), false);
+  applyTemplate(name, designOf(joined.data), false);
   const miss = joined.missing;
   if (miss.length === 1) toast(miss[0] + ' wasn\'t among the files, so that logo is missing.');
   else if (miss.length) toast(miss.slice(0, -1).join(', ') + ' and ' + miss[miss.length - 1] + ' weren\'t among the files, so those logos are missing.');
@@ -1900,7 +1909,15 @@ function renderKfCard() {
       else if (type === 'landStyle') choose('Style', [['design', 'As designed']].concat(STYLES), () => raw('style'), v => setEnd(end, 'style', v), { aria: said('Style'), sub: sub, when: when });
       else if (type === 'theme') {
         const all = () => { const out = {}; for (const c of COLOR_KEYS) out[c] = 'design'; return out; };
-        const now = () => { const c = raw('colors'); if (c === 'design' || COLOR_KEYS.every(x => !(x in c) || c[x] === 'design')) return 'design'; return themeFor(Object.assign({}, cfg.colors, c)); };
+        // The theme this keyframe turns the design into. A keyframe made before the flare carries neither flare color, and
+        // is matched without them, so its card still names its theme.
+        const now = () => {
+          const c = raw('colors');
+          if (c === 'design' || COLOR_KEYS.every(x => !(x in c) || c[x] === 'design')) return 'design';
+          const to = Object.assign({}, cfg.colors, c);
+          for (const k of GlobeLib.FLARE_COLORS) if (!(k in c) || c[k] === 'design') delete to[k];
+          return themeFor(to);
+        };
         choose('Theme', [['design', 'As designed']].concat(allThemes().map(x => [x.id, x.name]), [['custom', 'Custom colors']]), now,
           v => { const th = findTheme(v); if (v === 'design') setEnd(end, 'colors', all()); else if (th) setEnd(end, 'colors', clone(th.colors)); }, { aria: said('Theme'), sub: sub, when: when });
       }
@@ -2075,7 +2092,7 @@ function importNow() {
   try { data = JSON.parse(text); } catch (e) { say('is-error', 'That is not valid JSON: ' + e.message); return; }
   if (data === null || typeof data !== 'object' || Array.isArray(data)) { say('is-error', 'A config is an object in curly braces, like the one "Copy config JSON" gives you.'); return; }
   const notes = [], before = globe.getConfig();
-  replaceConfig(G.sanitize(data, notes), { transition: 400 });
+  replaceConfig(designOf(data, notes), { transition: 400 });
   if (notes.length) { say('is-ok', 'Imported, with ' + notes.length + (notes.length === 1 ? ' change: ' : ' changes: ') + notes.slice(0, 6).join(' ') + (notes.length > 6 ? ' And ' + (notes.length - 6) + ' more.' : '')); return; }
   $('dlg-import').close();
   toast('Config imported.', { action: ['Undo', () => replaceConfig(before, { transition: 400 })] });

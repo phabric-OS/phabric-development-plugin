@@ -270,6 +270,29 @@ function lanes(timeline, overlays) {
 function snapTime(t, free) { const n = free ? 100 : 10; return Math.min(600, Math.max(0, Math.round(t * n) / n)); }
 
 // root: the animated.globe folder (a FileSystemDirectoryHandle, or anything with the same methods).
+// The flare's two colors joined the themes after the other thirteen. A design, a saved theme or a theme keyframe from
+// before has thirteen colors, and these keep each of them reading as it did.
+const FLARE_COLORS = ['flare', 'flareInner'];
+const isFlare = k => FLARE_COLORS.indexOf(k) >= 0;
+// Whether two sets of colors are the same theme: every key equal, but a flare color only when both sides have one.
+function sameColors(a, b, keys) { return keys.every(k => (isFlare(k) && (a[k] === undefined || b[k] === undefined)) || a[k] === b[k]); }
+// The colors of a design. raw is the design as it was given (a link's partial object, an imported or template config,
+// or null) and colors its sanitized colors, where a flare color raw did not give is the default. Such a color comes
+// from the design's theme instead: the theme raw names, when the other colors match it, or with no name the first
+// theme they match. A design that names "custom", or a theme that is gone or does not match, keeps the default.
+// A color raw gave is never changed. themes: [{ id, colors }]. Returns a new object.
+function fillFlareColors(raw, colors, themes) {
+  const out = Object.assign({}, colors), given = isObj(raw) && isObj(raw.colors) ? raw.colors : {};
+  const missing = FLARE_COLORS.filter(k => typeof given[k] !== 'string');
+  if (!missing.length) return out;
+  const rest = Object.keys(colors).filter(k => !isFlare(k));
+  const fits = t => rest.every(k => t.colors[k] === colors[k]);
+  const name = isObj(raw) && typeof raw.theme === 'string' ? raw.theme : '';
+  const from = themes.filter(t => (!name || t.id === name) && fits(t));
+  for (const k of missing) { const t = from.find(x => typeof x.colors[k] === 'string'); if (t) out[k] = t.colors[k]; }
+  return out;
+}
+
 function templateStore(root) {
   const G = (typeof window !== 'undefined' ? window : globalThis).AnimatedGlobe;
   // No templates folder yet means none saved, but only if the chosen folder itself is still there: reading it throws when it was moved or deleted.
@@ -287,8 +310,12 @@ function templateStore(root) {
     if (!isObj(data)) throw new Error('isn\'t valid JSON');
     data = (await joinLogos(data, async n => { const lf = await fileOrNull(t, n); return lf ? lf.text() : null; })).data;
     const meta = isObj(data.meta) ? data.meta : {};
+    // A template saved before the flare has no flare colors, and its config keeps none: the designer gives it its theme's
+    // when it is applied (fillFlareColors), and a copy of it is the same file, not one with the defaults written in.
+    const config = G.sanitize(data);
+    for (const k of FLARE_COLORS) if (!(isObj(data.colors) && typeof data.colors[k] === 'string')) delete config.colors[k];
     return { slug: slug, name: typeof meta.name === 'string' && meta.name ? meta.name : slug, savedAt: typeof meta.savedAt === 'string' ? meta.savedAt : '',
-      config: G.sanitize(data), preview: await fileOrNull(t, slug + '.preview.png') };
+      config: config, preview: await fileOrNull(t, slug + '.preview.png') };
   }
   // Writes a template's files into its folder. Each file is replaced only once its new copy is written, so a failed
   // write leaves the old template whole. Then the template's own files the new one lacks (a stale preview) are removed;
@@ -425,7 +452,7 @@ function stripComments(src) {
   return lines.join('\n');
 }
 
-root.GlobeLib = { stripComments: stripComments, diffConfig: diffConfig, encodeLink: encodeLink, decodeLink: decodeLink, wrapperCss: wrapperCss, slugify: slugify, isDesignerFolder: isDesignerFolder, templateStore: templateStore, serverDir: serverDir,
+root.GlobeLib = { FLARE_COLORS: FLARE_COLORS, sameColors: sameColors, fillFlareColors: fillFlareColors, stripComments: stripComments, diffConfig: diffConfig, encodeLink: encodeLink, decodeLink: decodeLink, wrapperCss: wrapperCss, slugify: slugify, isDesignerFolder: isDesignerFolder, templateStore: templateStore, serverDir: serverDir,
   stripLogos: stripLogos, splitLogos: splitLogos, joinLogos: joinLogos, templateFiles: templateFiles,
   INTROS: INTROS, DRAW_STYLES: DRAW_STYLES, KEYFRAME_NAMES: KEYFRAME_NAMES, KEYFRAME_CHOICES: KEYFRAME_CHOICES, zoomStart: zoomStart, zoomDirection: zoomDirection, keyframeName: keyframeName, introKeyframes: introKeyframes, applyIntro: applyIntro, keyframesToDelete: keyframesToDelete, lanes: lanes, snapTime: snapTime };
 })(typeof window !== 'undefined' ? window : globalThis);

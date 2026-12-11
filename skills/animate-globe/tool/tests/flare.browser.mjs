@@ -1001,6 +1001,212 @@ Object.assign(checks, {
   }
 });
 
+/* ---- themes (spec 5.10): the flare's colors are theme colors, and what was saved before them reads as it did ---- */
+const colorNames = () => Object.keys(G().DEFAULT_CONFIG.colors);
+const thirteen = list => { const o = {}; colorNames().slice(0, 13).forEach((k, i) => { o[k] = list[i]; }); return o; };
+// Cyber Cyan as it was saved before the flare, and the pair the theme has now.
+const CYBER = ['#03090C', '#020608', '#5CF2FF', '#0C3A44', '#00E5FF', '#134A55', '#FF3D9A', '#00E5FF', '#FF3D9A', '#00D8FF', '#B8F8FF', '#D6FBFF', '#FFE08A'];
+const CYBER_FLARE = { flare: '#00E5FF', flareInner: '#D6FBFF' };
+// A theme of someone's own from before the flare: 13 colors, and no built-in theme has them.
+const TEAL = ['#101418', '#0C1014', '#2E8B8B', '#123838', '#3CB8B8', '#1E3A3A', '#FFAA33', '#3CB8B8', '#FFAA33', '#3CB8B8', '#DFFFFF', '#FFF8F0', '#FFD890'];
+const flarePair = c => ({ flare: c.colors.flare, flareInner: c.colors.flareInner });
+const defaultPair = () => flarePair(G().DEFAULT_CONFIG);
+const themeShown = doc => { const l = [...(doc || document).querySelectorAll('.themes label.theme')].find(x => x.querySelector('input').checked); return l ? l.title : ''; };
+const themeRadio = (doc, name) => { const l = [...doc.querySelectorAll('.themes label.theme')].find(x => x.title === name); return l ? l.querySelector('input') : null; };
+const clearToasts = doc => { for (const t of (doc || document).querySelectorAll('#toasts .toast')) t.remove(); };
+const frame = () => { const fr = document.createElement('iframe'); fr.style.cssText = 'position:fixed;left:0;top:0;width:900px;height:700px;border:0;z-index:99'; return fr; };
+const started = async fr => {
+  await until(() => !!(fr.contentWindow && fr.contentWindow.GlobeDesigner), 20000, 'the designer in the frame');
+  await fr.contentWindow.GlobeDesigner.ready;
+};
+// The designer opened as a fresh visit to a link, in a frame: what the first load does with it.
+async function visit(design, use) {
+  const fr = frame();
+  fr.src = '/?visit=' + Date.now() + window.GlobeLib.encodeLink(design);
+  document.body.append(fr);
+  try { await started(fr); return await use(fr.contentWindow, fr.contentDocument); } finally { fr.remove(); }
+}
+// The designer in a frame with a templates store of its own, held in memory. files: { 'templates/_themes.json': text, ... }.
+// Nothing the frame does reaches the real store: use() gets the store, whose puts lists the files the designer wrote
+// and whose stray lists any other request that was not a read (each is refused).
+async function withStore(files, use) {
+  const store = { files: Object.assign({}, files), dirs: [], puts: [], stray: [] };
+  window.__flareStore = store;
+  const shim = function () {
+    const S = parent.__flareStore, real = window.fetch.bind(window);
+    const json = (v, status) => new Response(JSON.stringify(v), { status: status || 200, headers: { 'content-type': 'application/json' } });
+    const under = p => (p ? p + '/' : '');
+    const isDir = p => p === '' || S.dirs.indexOf(p) >= 0 || Object.keys(S.files).concat(S.dirs).some(f => f.indexOf(under(p)) === 0);
+    const kind = p => (p in S.files ? 'file' : isDir(p) ? 'directory' : null);
+    window.fetch = async (input, init) => {
+      const u = new URL(typeof input === 'string' ? input : input.url, document.baseURI), m = ((init && init.method) || 'GET').toUpperCase();
+      if (u.pathname === '/api/info') return json({ project: null, data: 'C:/memory/store', handoff: false });
+      if (u.pathname === '/api/fs' || u.pathname.indexOf('/api/fs/') === 0) {
+        const p = decodeURIComponent(u.pathname.slice('/api/fs'.length)).split('/').filter(Boolean).join('/'), k = kind(p), q = u.searchParams;
+        if (m === 'GET' && q.has('stat')) return k ? json({ kind: k }) : json({ name: 'NotFoundError', message: 'not found' }, 404);
+        if (m === 'GET' && q.has('list')) {
+          const names = {};
+          for (const f of Object.keys(S.files).concat(S.dirs)) if (f.indexOf(under(p)) === 0) { const n = f.slice(under(p).length).split('/')[0]; names[n] = kind(under(p) + n); }
+          return json(Object.keys(names).map(n => ({ name: n, kind: names[n] })));
+        }
+        if (m === 'GET') return k === 'file' ? new Response(S.files[p], { status: 200 }) : json({ name: 'NotFoundError', message: 'not found' }, 404);
+        if (m === 'PUT' && q.has('dir')) { S.dirs.push(p); return json({}); }
+        if (m === 'PUT') { const b = init.body; S.files[p] = b && b.text ? await b.text() : String(b || ''); S.puts.push(p); return json({}); }
+        if (m === 'DELETE') { for (const f of Object.keys(S.files)) if (f === p || f.indexOf(under(p)) === 0) delete S.files[f]; S.dirs = S.dirs.filter(d => d !== p && d.indexOf(under(p)) !== 0); return json({}); }
+      }
+      if (m !== 'GET') { S.stray.push(m + ' ' + u.pathname); return json({ message: 'refused by the test' }, 500); }
+      return real(input, init);
+    };
+  };
+  const html = await (await fetch('/index.html?store=' + Date.now())).text();
+  ok(html.indexOf('<head>') >= 0, 'the designer page has no <head> to put the store in');
+  const fr = frame();
+  fr.srcdoc = html.replace('<head>', '<head><base href="' + location.origin + '/"><script>(' + shim + ')()</' + 'script>');
+  document.body.append(fr);
+  try { await started(fr); return await use(fr.contentWindow, fr.contentDocument, store); } finally { fr.remove(); delete window.__flareStore; }
+}
+const themesFile = list => JSON.stringify(list, null, 2) + '\n';
+const templateFile = (name, design) => JSON.stringify(Object.assign({ meta: { name: name, savedAt: '2026-01-01T00:00:00.000Z' } }, design), null, 2) + '\n';
+async function importJson(design) {
+  $('btn-import').click(); await frames(2);
+  ok($('dlg-import').open, 'Import JSON did not open');
+  $('import-code').value = JSON.stringify(design);
+  $('import-apply').click(); await frames(3);
+  if ($('dlg-import').open) $('dlg-import').close();
+  clearToasts();
+}
+
+Object.assign(checks, {
+  // The default design and Reset read as Mono: Mono's flare pair is the default pair.
+  async 'theme-default-mono'() {
+    await fresh();
+    eq(conf().theme, 'mono', 'the theme after Reset all');
+    eq(themeShown(), 'Mono', 'the theme the panel shows');
+    await put({ flare: { enabled: true, motion: 'solar' } });
+    eq(conf().theme, 'mono', 'the theme with the flare on');
+    await put({ colors: { flare: '#123456' } });
+    eq(conf().theme, 'custom', 'a flare color is a theme color: changing it leaves the theme');
+    await put({ colors: defaultPair() });
+    eq(conf().theme, 'mono', 'and setting it back returns to it');
+  },
+  // A share link made before the flare, on Cyber Cyan: it has that theme's name and 13 colors.
+  async 'theme-old-link'() {
+    await visit({ theme: 'cyber', colors: thirteen(CYBER) }, async (w, doc) => {
+      const c = w.GlobeDesigner.config;
+      eq(c.theme, 'cyber', 'the theme of an old Cyber Cyan link');
+      eq(flarePair(c), CYBER_FLARE, 'its flare colors');
+      eq(themeShown(doc), 'Cyber Cyan', 'the theme its panel shows');
+      eq(c.flare.enabled, false, 'the flare of a design from before it');
+    });
+    await visit({ theme: 'custom', colors: thirteen(CYBER) }, async (w, doc) => {
+      const c = w.GlobeDesigner.config;
+      eq(flarePair(c), defaultPair(), 'a link that names "custom" keeps the flare colors it has');
+      eq(c.theme, 'custom', 'and its name');
+    });
+  },
+  // The same design through Import JSON, which fills what a pasted config leaves out.
+  async 'theme-old-import'() {
+    await fresh();
+    await importJson({ theme: 'cyber', colors: thirteen(CYBER) });
+    eq(conf().theme, 'cyber', 'the theme of an old Cyber Cyan config');
+    eq(flarePair(conf()), CYBER_FLARE, 'its flare colors');
+    eq(themeShown(), 'Cyber Cyan', 'the theme the panel shows');
+    await fresh();
+    await importJson({ colors: thirteen(CYBER) });
+    eq([conf().theme, flarePair(conf())], ['cyber', CYBER_FLARE], 'a config that names no theme takes the pair of the theme it matches');
+    await fresh();
+    await importJson({ theme: 'cyber', colors: Object.assign(thirteen(CYBER), { flare: '#123456' }) });
+    eq(flarePair(conf()), { flare: '#123456', flareInner: CYBER_FLARE.flareInner }, 'a flare color the config gives is kept');
+    eq(conf().theme, 'custom', 'and the design no longer reads as the theme');
+    await fresh();
+    await importJson({ theme: 'cyber', colors: Object.assign(thirteen(CYBER), { dots: '#000000' }) });
+    eq(flarePair(conf()), defaultPair(), 'a design that does not match its theme keeps the defaults');
+    await fresh();
+  },
+  // A theme someone saved before the flare has 13 colors: applying it leaves the flare's colors, and the design reads as it.
+  async 'theme-saved-13'() {
+    const old = { id: 'Old teal', name: 'Old teal', colors: thirteen(TEAL) };
+    await withStore({ 'templates/_themes.json': themesFile([old]) }, async (w, doc, store) => {
+      const D2 = w.GlobeDesigner, tick = () => new Promise(r => w.requestAnimationFrame(() => w.requestAnimationFrame(r)));
+      await until(() => !!themeRadio(doc, 'Old teal'), 10000, 'the saved theme in the frame\'s panel');
+      D2.apply({ colors: { flare: '#123456', flareInner: '#654321' } }); await tick();
+      themeRadio(doc, 'Old teal').click(); await tick();
+      const c = D2.config;
+      eq(c.theme, 'Old teal', 'the theme after choosing it');
+      eq(colorNames().slice(0, 13).map(k => c.colors[k]), TEAL, 'its 13 colors');
+      eq(flarePair(c), { flare: '#123456', flareInner: '#654321' }, 'the flare\'s colors, which the theme does not have');
+      eq(themeShown(doc), 'Old teal', 'the theme the panel shows');
+      D2.apply({ colors: { flare: '#ABCDEF' } }); await tick();
+      eq([D2.config.theme, themeShown(doc)], ['Old teal', 'Old teal'], 'the design still matches it after the flare color changes');
+      D2.apply({ colors: { dots: '#000000' } }); await tick();
+      eq(D2.config.theme, 'custom', 'another color changing leaves the theme, as before');
+      // "Save theme" saves all 15 from now on, and leaves the older theme's 13 as they are.
+      const name = doc.querySelector('input[aria-label="Name for the new theme"]');
+      name.value = 'New teal';
+      [...doc.querySelectorAll('button.btn')].find(b => b.textContent === 'Save theme').click();
+      await until(() => store.puts.indexOf('templates/_themes.json') >= 0, 6000, 'the themes file to be written');
+      const saved = JSON.parse(store.files['templates/_themes.json']);
+      eq(saved.map(t => [t.id, Object.keys(t.colors).length]), [['Old teal', 13], ['New teal', 15]], 'the themes file: each theme and how many colors it has');
+      eq(store.stray, [], 'writes outside the frame\'s own store');
+    });
+  },
+  // A template saved before the flare, on Cyber Cyan, opens as Cyber Cyan; one that names "custom" opens as it was.
+  async 'theme-old-template'() {
+    const files = {
+      'templates/old-cyber/old-cyber.config.json': templateFile('Old cyber', { theme: 'cyber', colors: thirteen(CYBER) }),
+      'templates/old-custom/old-custom.config.json': templateFile('Old custom', { theme: 'custom', colors: Object.assign(thirteen(CYBER), { dots: '#0A0B0C' }) })
+    };
+    await withStore(files, async (w, doc, store) => {
+      const D2 = w.GlobeDesigner, card = name => doc.querySelector('button.tpl-open[title="Apply ' + name + '"]');
+      const settle2 = () => new Promise(r => w.setTimeout(r, 120));
+      await until(() => !!card('Old cyber') && !!card('Old custom'), 10000, 'the two templates in the frame\'s panel');
+      card('Old cyber').click(); await settle2();
+      eq(D2.config.theme, 'cyber', 'the theme of an old Cyber Cyan template');
+      eq(flarePair(D2.config), CYBER_FLARE, 'its flare colors');
+      eq(themeShown(doc), 'Cyber Cyan', 'the theme the panel shows');
+      card('Old custom').click(); await settle2();
+      eq(D2.config.theme, 'custom', 'the theme of an old template with colors of its own');
+      eq(D2.config.colors.dots, '#0A0B0C', 'its colors');
+      eq(flarePair(D2.config), defaultPair(), 'its flare colors: the defaults');
+      eq(store.puts, [], 'applying a template writes nothing');
+      eq(store.stray, [], 'writes outside the frame\'s own store');
+    });
+  },
+  // A theme keyframe made before the flare carries 13 colors: its card still names the theme.
+  async 'theme-keyframe-13'() {
+    await fresh();
+    document.querySelector('#tl-add [data-type="theme"]').click(); await frames(3);
+    const kfs = conf().timeline.keyframes;
+    eq(kfs.map(k => k.type), ['theme'], 'the keyframe added');
+    kfs[0].to = { colors: thirteen(CYBER) };
+    await put({ timeline: { keyframes: kfs } });
+    const kept = conf().timeline.keyframes[0].to.colors;
+    eq(colorNames().slice(0, 13).map(k => kept[k]), CYBER, 'the keyframe\'s 13 colors');
+    eq(['flare', 'flareInner'].map(k => (k in kept ? kept[k] : 'design')), ['design', 'design'], 'the flare colors it carries: none, so they stay as designed');
+    ok(shown($('kf-card')), 'the keyframe\'s card is not open');
+    const pick = [...$('kf-card').querySelectorAll('select')].find(x => [...x.options].some(o => o.value === 'cyber'));
+    ok(!!pick, 'the card has no Theme menu');
+    eq(pick.value, 'cyber', 'the theme the card names');
+    eq(flarePair(conf()), defaultPair(), 'the design\'s own flare colors');
+    await fresh();
+  },
+  // Randomize applies a theme, flare colors included, and changes nothing else of the flare.
+  async 'randomize-keeps-flare'() {
+    await fresh();
+    await put({ flare: { enabled: true, motion: 'aurora', strength: 0.7, intensity: 0.8 } });
+    const before = JSON.stringify(conf().flare);
+    for (let i = 0; i < 6; i++) {
+      $('btn-random').click(); await frames(3); clearToasts();
+      eq(JSON.stringify(conf().flare), before, 'the flare\'s settings after Randomize ' + (i + 1));
+      const id = conf().theme;
+      ok(id !== 'custom', 'Randomize left no theme');
+      await put({ colors: {} });                                    // the designer works the theme out again from all 15 colors
+      eq(conf().theme, id, 'the theme after Randomize ' + (i + 1) + ', worked out from the colors');
+    }
+    await fresh();
+  }
+});
+
 export async function run(names) {
   const out = { pass: 0, fail: [] };
   for (const name of names || Object.keys(checks)) {

@@ -404,3 +404,41 @@ test('the stripped flare module runs on the stripped engine and fits its size ca
 test('the Config JSON export no longer claims to always hold the live view', () => {
   assert.equal(HTML.includes('plus where the globe is turned right now'), false);
 });
+test('flare colors and themes: old designs keep their theme, explicit choices are kept', () => {
+  const D = plain(G.sanitize({}).colors), cyber = Object.assign({}, D, { dots: '#5CF2FF', flare: '#00D8FF', flareInner: '#B8F8FF' }), mono = Object.assign({}, D);
+  const old13 = Object.assign({}, D, { dots: '#5CF2FF' });                    // sanitized from a design saved before: the two are the defaults
+  const themes = [{ id: 'mono', colors: mono }, { id: 'cyber', colors: cyber }];
+  const fill = (raw, c) => plain(L.fillFlareColors(raw, c, themes));
+  assert.deepEqual(plain(L.FLARE_COLORS), ['flare', 'flareInner']);
+  assert.deepEqual(fill({ theme: 'cyber', colors: { dots: '#5CF2FF' } }, old13), cyber, 'named and matching: the theme gives them');
+  assert.deepEqual(fill({ colors: { dots: '#5CF2FF' } }, old13), cyber, 'no name: any theme that matches');
+  assert.deepEqual(fill({ theme: 'custom', colors: { dots: '#5CF2FF' } }, old13), old13, 'named custom: left alone');
+  assert.deepEqual(fill({ theme: 'cyber', colors: { dots: '#5CF2FF', flare: '#123456' } }, Object.assign({}, old13, { flare: '#123456' })).flare, '#123456', 'a color the design gave is kept');
+  assert.deepEqual(fill({ theme: 'cyber', colors: { dots: '#5CF2FF', flare: '#123456' } }, Object.assign({}, old13, { flare: '#123456' })).flareInner, '#B8F8FF', 'and the one it did not give still comes from the theme');
+  assert.deepEqual(fill({ theme: 'cyber', colors: { dots: '#000000' } }, Object.assign({}, D, { dots: '#000000' })).flare, D.flare, 'not matching: the defaults');
+  assert.deepEqual(fill({ theme: 'gone', colors: { dots: '#5CF2FF' } }, old13), old13, 'a theme that no longer exists: left alone');
+  assert.deepEqual(fill(null, D), D); assert.deepEqual(fill({}, D), D);
+  const before = plain(old13); L.fillFlareColors({ theme: 'cyber', colors: { dots: '#5CF2FF' } }, old13, themes);
+  assert.deepEqual(old13, before, 'the colors given are not changed: a new object comes back');
+  const keys = Object.keys(D), saved13 = Object.assign({}, cyber); delete saved13.flare; delete saved13.flareInner;
+  assert.equal(L.sameColors(saved13, Object.assign({}, cyber, { flare: '#ABCDEF' }), keys), true, 'a 13-color theme matches whatever the flare is');
+  assert.equal(L.sameColors(Object.assign({}, cyber, { flare: '#ABCDEF' }), saved13, keys), true, 'whichever side lacks it');
+  assert.equal(L.sameColors(cyber, Object.assign({}, cyber, { flare: '#ABCDEF' }), keys), false);
+  assert.equal(L.sameColors(saved13, Object.assign({}, cyber, { dots: '#000000' }), keys), false);
+  const noDots = Object.assign({}, cyber); delete noDots.dots;
+  assert.equal(L.sameColors(noDots, cyber, keys), false, 'only a flare color may be missing');
+  assert.deepEqual(fill({ colors: { dots: '#5CF2FF' } }, old13, [{ id: 'old', colors: saved13 }].concat(themes)), cyber, 'a 13-color theme that matches gives nothing, and the search goes on');
+});
+test('a template from before the flare reads back without flare colors, so the designer can give it its theme\'s', async () => {
+  const root = new FakeDir(), s = L.templateStore(root), old = G.sanitize({}), now = G.sanitize({ colors: { flare: '#123456' } });
+  delete old.colors.flare; delete old.colors.flareInner;                     // the file a template saved before this change has
+  await s.save(old, 'Old', null, { overwrite: false });
+  await s.save(now, 'Now', null, { overwrite: false });
+  await s.duplicate('old', 'Old copy');
+  const by = {}; for (const i of (await s.list()).items) by[i.slug] = plain(i.config.colors);
+  assert.equal('flare' in by.old, false); assert.equal('flareInner' in by.old, false);
+  assert.equal(by.old.dots, old.colors.dots, 'every other color is filled as before');
+  assert.equal(Object.keys(by.old).length, Object.keys(now.colors).length - 2);
+  assert.equal(by.now.flare, '#123456'); assert.equal(by.now.flareInner, now.colors.flareInner);
+  assert.equal('flare' in by['old-copy'], false, 'a copy is the same file, not one with the defaults written in');
+});
