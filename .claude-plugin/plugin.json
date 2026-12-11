@@ -1,6 +1,6 @@
 {
   "name": "pdp",
-  "version": "0.14.0",
+  "version": "0.14.1",
   "description": "Phabric Development Plugin: skills for application development.",
   "author": { "name": "Phabric" },
   "homepage": "https://github.com/phabric-OS/phabric-development-plugin",
