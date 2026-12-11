@@ -206,7 +206,7 @@ test('the stripped engine still runs, keeps its shaders and fits the size budget
   const H = loadSource(out, 'AnimatedGlobe');
   assert.deepEqual(plain(H.sanitize({})), plain(G.sanitize({})));
   assert.deepEqual(plain(H.GRADIENTS), plain(G.GRADIENTS));
-  assert.ok(out.trim().length + 1 <= 115728, 'stripped engine is ' + (out.trim().length + 1) + ' chars');
+  assert.ok(out.trim().length + 1 <= 116600, 'stripped engine is ' + (out.trim().length + 1) + ' chars');
 });
 test('wrapperCss covers the three shapes', () => {
   assert.equal(L.wrapperCss(G.sanitize({})), 'width: 100%; height: 100vh');

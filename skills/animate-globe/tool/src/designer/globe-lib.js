@@ -170,7 +170,7 @@ const INTROS = [['fade', 'Fade in'], ['zoomIn', 'Zoom in'], ['zoomOut', 'Zoom ou
   ['slideTop', 'Slide in top'], ['slideBottom', 'Slide in bottom'], ['rise', 'Rise'], ['spinUp', 'Spin up'], ['drawOn', 'Draw on'], ['sunrise', 'Sunrise sweep'],
   ['flyTo', 'Fly to'], ['arcBurst', 'Arc burst']].concat(DRAW_STYLES.map(s => [drawIntroId(s[0]), 'Draw: ' + s[1]])).map(i => ({ id: i[0], name: i[1] }));
 const KEYFRAME_NAMES = { zoom: 'Zoom', position: 'Position', rotation: 'Rotation', flyTo: 'Fly to', rotationSpeed: 'Rotation speed', opacity: 'Opacity', light: 'Light',
-  atmosphere: 'Atmosphere', landReveal: 'Land reveal', draw: 'Draw', landStyle: 'Land style', theme: 'Theme', arcs: 'Arcs', markers: 'Markers',
+  atmosphere: 'Atmosphere', flare: 'Flare', landReveal: 'Land reveal', draw: 'Draw', landStyle: 'Land style', theme: 'Theme', arcs: 'Arcs', markers: 'Markers',
   overlayBegin: 'Begin', overlayPause: 'Pause', overlayStop: 'Stop', overlayFadeIn: 'Fade in', overlayFadeOut: 'Fade out' };
 // The + Keyframe menu. Zoom is offered as Zoom in and Zoom out; both make a 'zoom' keyframe, because they drive the
 // same scale (one lane), so a zoom out eases from wherever a zoom in left the globe. factor: the end scale over the start.
