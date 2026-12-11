@@ -1207,6 +1207,71 @@ Object.assign(checks, {
   }
 });
 
+/* ---- exports (spec 5.11): the flare module travels only with a design that has the flare on ---- */
+Object.assign(checks, {
+  async 'export-module'() {
+    await fresh();
+    const has = c => D().engineSource(c).indexOf("name: 'flare'") >= 0;
+    const plain = D().engineSource(conf());
+    ok(!has(conf()), 'the flare module is in a plain export');
+    await put({ flare: { motion: 'solar', strength: 1 } });
+    eq(D().engineSource(conf()), plain, 'a flare that is off changes the engine file');
+    await put({ flare: { enabled: true } });
+    const src = D().engineSource(conf()), at = src.indexOf("name: 'flare'");
+    ok(at > plain.length - 1, 'the flare module follows the engine: ' + at + ' of ' + src.length);
+    const mod = src.slice(plain.length);
+    ok(src.indexOf(plain) === 0 && plain.indexOf('uMot') < 0, 'the module follows the engine, which has none of it');
+    ok(mod.indexOf('uMot') > 0 && mod.indexOf('uEv[6]') > 0 && mod.indexOf('// ') < 0, 'the shader is carried and its code comments are not');
+    document.querySelector('#tl-add [data-type="draw"]').click(); await frames(3);
+    const all = D().engineSource(conf()), order = ["name: 'timeline'", "name: 'draw'", "name: 'flare'"].map(x => all.indexOf(x));
+    ok(order[0] > 0 && order[1] > order[0] && order[2] > order[1], 'order: timeline, draw, flare: ' + order.join());
+    await fresh();
+  }
+});
+
+// An export tab's text, read from the Export dialog the way a person would copy it.
+async function exportText(id) {
+  const dlg = $('dlg-export');
+  if (!dlg.open) $('btn-export').click();
+  document.querySelector('#export-tabs [data-id="' + id + '"]').click();
+  const code = $('export-code');
+  let last = null;
+  for (let i = 0; i < 100; i++) { await wait(50); if (code.value && code.value === last) break; last = code.value; }
+  const text = code.value;
+  if (dlg.open) dlg.close();
+  return text;
+}
+Object.assign(checks, {
+  // The exported page, run as it is: it draws the flare outside the globe's edge, nothing inside it, and says nothing in the console.
+  async 'export-page-runs'() {
+    let fr;
+    try {
+      await fresh();
+      await put({ flare: { enabled: true, motion: 'solar', strength: 1 }, globe: { scale: 0.6 } });
+      const page = await exportText('page'), make = 'const globe = AnimatedGlobe.create(';
+      ok(page.indexOf("name: 'flare'") > 0, 'the page\'s engine has no flare module');
+      eq(page.split(make).length, 2, 'the line that creates the globe, counted');
+      const spy = '<script>window.__log=[];for(const k of ["error","warn"]){const f=console[k];console[k]=function(){window.__log.push(k+": "+[].join.call(arguments," "));return f.apply(console,arguments);};}window.addEventListener("error",e=>window.__log.push("error: "+e.message));</' + 'script>';
+      const probe = 'AnimatedGlobe.use({ name: "probe", init: function (ctx) { window.__ctx = ctx; return {}; } });\n';
+      fr = frame();
+      fr.srcdoc = page.replace('<head>', '<head>' + spy).replace(make, probe + make);
+      document.body.append(fr);
+      const w = fr.contentWindow;
+      await until(() => !!w.__ctx && w.__ctx.state().R > 0, 15000, 'the exported page to start its globe');
+      const m = { globe: w.eval('globe'), ctx: w.__ctx };
+      await until(() => !!m.globe.getStats().land, 20000, 'the exported page to load its coastline');
+      await wait(900);
+      const g = geo(m), on = await pixels(m);
+      m.globe.update({ flare: { enabled: false } });
+      await wait(900);
+      const off = await pixels(m);
+      eq(diffs(on, off, g, inside(g)), 0, 'pixels inside the globe that the flare changed');
+      ok(diffs(on, off, g, outside(g)) > 100, 'the flare drew nothing outside the edge: ' + diffs(on, off, g, outside(g)) + ' pixels differ');
+      eq(w.__log.slice(), [], 'the page\'s console');
+    } finally { if (fr) fr.remove(); await fresh(); }
+  }
+});
+
 export async function run(names) {
   const out = { pass: 0, fail: [] };
   for (const name of names || Object.keys(checks)) {
