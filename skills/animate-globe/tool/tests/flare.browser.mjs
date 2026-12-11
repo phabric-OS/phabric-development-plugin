@@ -1,0 +1,405 @@
+// Dev-only: browser checks for the flare module (the Atmospheric Flare), imported into the designer page from the dev server.
+// run(names) -> { pass, fail: [{ name, message }] }. Browser only: no Node APIs.
+// Checks that end in `-still` need reduced motion emulated; `no-bleed-dpr2` needs a device pixel ratio of 2 or more;
+// every other check needs reduced motion off.
+const G = () => window.AnimatedGlobe, D = () => window.GlobeDesigner;
+const ok = (cond, msg) => { if (!cond) throw new Error(msg); };
+const eq = (a, b, msg) => { const x = JSON.stringify(a), y = JSON.stringify(b); if (x !== y) throw new Error((msg || 'values differ') + ': ' + x + ' !== ' + y); };
+const frames = (n = 2) => new Promise(r => { const f = () => (n-- <= 0 ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); });
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const until = async (fn, ms = 4000, what = 'condition') => { const t = performance.now(); while (!fn()) { if (performance.now() - t > ms) throw new Error('timed out waiting for ' + what); await frames(1); } };
+const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const moving = () => ok(!still(), 'this check needs reduced motion off');
+
+// A probe module: keeps each globe's module context by its host element, counts the hooks it is given, and can read
+// one pixel's alpha after every drawn frame. With breakShader set, the next globe's flare shader will not compile.
+const ctxs = new Map(), logs = new Map();
+let breakShader = false;
+G().use({ name: 'probeFlare', init: ctx => {
+  const log = { under: 0, draw: 0, sameGl: true, program: null, watch: null, alpha: [] }, gl = ctx.gl;
+  ctxs.set(ctx.host, ctx); logs.set(ctx.host, log);
+  if (breakShader) { const own = gl.shaderSource; gl.shaderSource = (s, src) => own.call(gl, s, src.indexOf('uColIn') >= 0 ? src + '\nthis is not glsl;' : src); }
+  return {
+    under(g) { log.under++; if (g !== gl) log.sameGl = false; log.program = g.getParameter(g.CURRENT_PROGRAM); },
+    draw(g) {
+      log.draw++;
+      if (log.watch) { const px = new Uint8Array(4); g.readPixels(log.watch[0], log.watch[1], 1, 1, g.RGBA, g.UNSIGNED_BYTE, px); log.alpha.push(px[3]); }
+    }
+  };
+} });
+
+const BASE = { globe: { scale: 0.8, fit: 'contain', offsetX: 0, offsetY: 0, preview: false, latitude: 20, longitude: 10, grid: true, gridBack: 0, backside: 0 },
+  land: { style: 'dotsOutline', detail: 0.2 }, light: { enabled: false }, markers: { show: false } };
+const deep = (a, b) => { const o = Object.assign({}, a); for (const k in b) o[k] = b[k] && typeof b[k] === 'object' && !Array.isArray(b[k]) && a[k] && typeof a[k] === 'object' ? deep(a[k], b[k]) : b[k]; return o; };
+const FLARE = { flare: { enabled: true, motion: 'none' } };
+// The flare at its widest and brightest, with everything that could leak switched on.
+const HEAVY = { flare: { enabled: true, motion: 'none', gradient: true, underGlow: true, intensity: 2, thickness: 1 } };
+// Nothing but the flare makes a pixel: no page behind, no water, no grid, no markers (hide() takes the land away too).
+const BARE = { globe: { grid: false, backgroundTransparent: true }, ocean: { mode: 'clear' } };
+
+// A globe in its own box (400 px unless size says otherwise) at DPR 1. Resolves { globe, el, ctx, log } once its land
+// is drawn and it has come to rest. target: a canvas of the test's own, inside el.
+async function mount(cfg, options, size, canvas) {
+  const m = await start(cfg, options, size, canvas);
+  try { await settle(m, 900); } catch (e) { gone(m); throw e; }
+  return m;
+}
+// Waits until three frames a moment apart are the same to the last bit. first: milliseconds to wait before looking
+// (the land fades in for 0.8 s after `ready`).
+async function settle(m, first) {
+  if (first) await wait(first);
+  let a = await pixels(m), run = 0;
+  for (let i = 0; i < 40; i++) {
+    await wait(80);
+    const b = await pixels(m);
+    run = same(a, b) ? run + 1 : 0;
+    if (run >= 2) return;
+    a = b;
+  }
+  throw new Error('the globe did not come to rest');
+}
+function box(size) {
+  const el = document.createElement('div');
+  el.style.cssText = 'position:fixed;left:0;top:0;z-index:9999;width:' + (size || 400) + 'px;height:' + (size || 400) + 'px';
+  document.body.append(el);
+  return el;
+}
+function start(cfg, options, size, canvas) {
+  const el = canvas ? canvas.parentElement : box(size);
+  return new Promise((resolve, reject) => {
+    let globe = null, done = false;
+    const end = (fn, v) => { if (!done) { done = true; clearTimeout(timer); fn(v); } };
+    const timer = setTimeout(() => end(reject, new Error('the globe did not reach ready')), 8000);
+    const onStatus = s => {
+      if (s.state === 'ready') setTimeout(() => end(resolve, { globe: globe, el: el, ctx: ctxs.get(el), log: logs.get(el) }), 60);
+      else if (s.state === 'error') end(reject, new Error('status error: ' + s.message));
+    };
+    globe = G().create(canvas || el, deep(BASE, cfg || {}), Object.assign({ maxDpr: 1, onStatus: onStatus }, options || {}));
+  });
+}
+const gone = m => { if (!m) return; m.globe.destroy(); ctxs.delete(m.el); logs.delete(m.el); m.el.remove(); };
+// Changes the design and waits for every ease to finish.
+const set = async (m, patch) => { m.globe.update(patch); await wait(650); await settle(m); };
+// Takes the land away, so nothing is drawn inside the disc.
+const hide = async m => { m.ctx.override('reveal', 0); await frames(3); };
+
+/* ---- pixels ---- */
+async function pixels(m) {
+  const blob = await new Promise((res, rej) => { const t = setTimeout(() => rej(new Error('no snapshot')), 6000); m.globe.snapshot(b => { clearTimeout(t); res(b); }); });
+  const bmp = await createImageBitmap(blob), c = document.createElement('canvas');
+  c.width = bmp.width; c.height = bmp.height;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.drawImage(bmp, 0, 0);
+  return { w: c.width, h: c.height, data: g.getImageData(0, 0, c.width, c.height).data };
+}
+function same(a, b) {
+  if (a.w !== b.w || a.h !== b.h) return false;
+  const x = new Uint32Array(a.data.buffer), y = new Uint32Array(b.data.buffer);
+  for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return false;
+  return true;
+}
+// Where the globe is in a snapshot: its center (from the top-left) and radius, in device pixels.
+const geo = m => { const s = m.ctx.state(); return { cx: s.cx, cy: s.H - s.cy, R: s.R, W: s.W, H: s.H }; };
+// fn(distance from the globe's center in pixels, index of the pixel's first byte, x, y) for every pixel.
+function each(p, g, fn) { for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) fn(Math.hypot(x + 0.5 - g.cx, y + 0.5 - g.cy), (y * p.w + x) * 4, x, y); }
+// How many pixels differ at all between two frames, among those pick(distance, x, y) takes.
+function diffs(a, b, g, pick) {
+  ok(a.w === b.w && a.h === b.h, 'two frames of different sizes');
+  let n = 0;
+  each(a, g, (d, i, x, y) => { if (pick(d, x, y) && (a.data[i] !== b.data[i] || a.data[i + 1] !== b.data[i + 1] || a.data[i + 2] !== b.data[i + 2] || a.data[i + 3] !== b.data[i + 3])) n++; });
+  return n;
+}
+const inside = g => d => d < g.R - 1, outside = g => d => d > g.R + 1;
+// Alpha along a line out from the center, as [distance in pixels, alpha], nearest first. deg: 0 is up, clockwise.
+// Takes a band three pixels wide, so no stretch of the line is without a pixel.
+function ray(p, g, deg, from, to) {
+  const a = deg * Math.PI / 180, ux = Math.sin(a), uy = -Math.cos(a), got = new Map();
+  for (let t = from; t <= to; t += 0.5) for (let s = -1; s <= 1; s++) {
+    const x = Math.floor(g.cx + ux * t - uy * s), y = Math.floor(g.cy + uy * t + ux * s);
+    if (x >= 0 && y >= 0 && x < p.w && y < p.h) got.set(y * p.w + x, [Math.hypot(x + 0.5 - g.cx, y + 0.5 - g.cy), p.data[(y * p.w + x) * 4 + 3]]);
+  }
+  return [...got.values()].sort((m, n) => m[0] - n[0]);
+}
+// Runs fn while console.error is collected, and returns what was said.
+async function errorsDuring(fn) {
+  const own = console.error, said = [];
+  console.error = (...a) => { said.push(a.map(String).join(' ')); };
+  try { await fn(); } finally { console.error = own; }
+  return said;
+}
+// The flare on against the flare off in one globe: no pixel more than one pixel inside the edge may differ, and
+// pixels outside must.
+async function noBleed(m, what) {
+  const g = geo(m), on = await pixels(m);
+  await set(m, { flare: { enabled: false } });
+  const off = await pixels(m);
+  await set(m, { flare: { enabled: true } });
+  eq(diffs(on, off, g, inside(g)), 0, what + ': pixels inside the globe that the flare changed');
+  ok(diffs(on, off, g, outside(g)) > 100, what + ': the flare drew nothing outside the edge');
+}
+// What must hold along one line for the Still motion (spec 5.4): nothing inside, the brightest point at the edge,
+// and no rise from there outward. Returns what is wrong, or ''.
+function crisp(line, R) {
+  const bleed = line.find(s => s[0] <= R - 1.5 && s[1] > 0);
+  if (bleed) return 'alpha ' + bleed[1] + ' at ' + (bleed[0] - R).toFixed(2) + ' px';
+  let top = 0;
+  for (let i = 1; i < line.length; i++) if (line[i][1] > line[top][1]) top = i;
+  if (!line[top][1]) return 'no flare on the line';
+  if (Math.abs(line[top][0] - R) > 1.5) return 'brightest (' + line[top][1] + ') at ' + (line[top][0] - R).toFixed(2) + ' px from the edge';
+  for (let i = top + 1; i < line.length; i++) if (line[i][1] > line[i - 1][1] + 1) return 'alpha rises from ' + line[i - 1][1] + ' to ' + line[i][1] + ' at ' + (line[i][0] - R).toFixed(2) + ' px';
+  return '';
+}
+
+const checks = {
+  async 'compiles'() {
+    let m = null;
+    const said = await errorsDuring(async () => { m = await mount(FLARE); });
+    try {
+      eq(m.globe.getStats().status, 'ready', 'status');
+      ok(G().modules().includes('flare'), 'the flare module is not registered');
+      eq(said, [], 'console errors');
+      const g = geo(m), on = await pixels(m);
+      await set(m, { flare: { enabled: false } });
+      ok(diffs(on, await pixels(m), g, outside(g)) > 200, 'the flare drew nothing outside the edge');
+    } finally { gone(m); }
+  },
+  // The core's side of the bargain: the hook runs once for every drawn frame, with the globe's own context, and
+  // ctx.color() gives a color as the engine has it.
+  async 'under-hook'() {
+    const m = await mount(FLARE);
+    try {
+      ok(m.log.under > 0 && m.log.under === m.log.draw && m.log.sameGl, 'under() calls: ' + JSON.stringify([m.log.under, m.log.draw, m.log.sameGl]));
+      const was = [m.log.under, m.log.draw];
+      await pixels(m);                                               // a snapshot draws one frame
+      eq([m.log.under - was[0], m.log.draw - was[1]], [1, 1], 'hooks in one drawn frame');
+      eq(Array.from(m.ctx.color('flare')).map(v => Math.round(v * 255)), [255, 180, 92], 'ctx.color("flare")');
+      eq(Array.from(m.ctx.color('flareInner')).map(v => Math.round(v * 255)), [255, 241, 214], 'ctx.color("flareInner")');
+    } finally { gone(m); }
+  },
+  // A design with its flare off is, to the last bit of every pixel, the picture an engine without the module draws
+  // (which is what its export carries).
+  async 'off-unchanged'() {
+    const looks = { plain: {}, clear: BARE, atmosphere: { atmosphere: { enabled: true, underGlow: true, gradient: true }, light: { enabled: true } },
+      'settings but off': { flare: { enabled: false, intensity: 2, thickness: 1, underGlow: true, motion: 'solar' } } }, real = {};
+    for (const k in looks) { const m = await mount(looks[k]); try { real[k] = await pixels(m); } finally { gone(m); } }
+    G().use({ name: 'flare', init: () => ({}) });                    // an engine without the module
+    const bad = [];
+    try {
+      for (const k in looks) { const m = await mount(looks[k]); try { if (!same(await pixels(m), real[k])) bad.push(k); } finally { gone(m); } }
+    } finally { await import('/src/engine/globe-flare.js?again=' + Date.now()); }   // the real module, back in its place
+    eq(bad, [], 'designs that differ between the module and no module');
+    const m = await mount(FLARE);
+    try { const g = geo(m); ok(diffs(await pixels(m), real.plain, g, outside(g)) > 200, 'the real module did not come back'); } finally { gone(m); }
+  },
+  async 'no-bleed'() {
+    const m = await mount(HEAVY);
+    try {
+      for (const ocean of ['solid', 'glass', 'clear']) for (const clear of [false, true]) {
+        await set(m, { ocean: { mode: ocean }, globe: { backgroundTransparent: clear } });
+        await noBleed(m, ocean + ' ocean' + (clear ? ', clear background' : ''));
+      }
+      await set(m, { atmosphere: { enabled: true, underGlow: true, gradient: true }, light: { enabled: true } });
+      await noBleed(m, 'with Atmosphere and the sun on');
+    } finally { gone(m); }
+  },
+  // A globe its box crops: the edge leaves the canvas, and then the center does too.
+  async 'no-bleed-cropped'() {
+    const cases = { 'edge off the canvas': { globe: { fit: 'cover', scale: 1.4, offsetX: 0.9 } }, 'center off the canvas': { container: { position: 'fixed', x: -60, y: 200 }, globe: { scale: 1.2 } } };
+    for (const k in cases) {
+      let m = null;
+      const said = await errorsDuring(async () => { m = await mount(deep(deep(HEAVY, { ocean: { mode: 'clear' } }), cases[k])); });
+      try {
+        const g = geo(m);
+        ok(k[0] === 'e' ? g.cx + g.R > g.W && g.cx < g.W : g.cx < 0 && g.cx + g.R > 0, k + ': the setup does not crop the globe that way: ' + JSON.stringify(g));
+        await noBleed(m, k);
+        eq(said, [], k + ': console errors');
+        eq(m.globe.getStats().status, 'ready', k + ': status');
+      } finally { gone(m); }
+    }
+  },
+  // needs a device pixel ratio of 2 or more
+  async 'no-bleed-dpr2'() {
+    ok(devicePixelRatio >= 2, 'this check needs a device pixel ratio of 2 or more');
+    const m = await mount(deep(deep(HEAVY, BARE), { flare: { underGlow: false } }), { maxDpr: 2 });
+    try {
+      eq(m.globe.getStats().dpr, 2, 'the globe\'s pixel ratio');
+      await noBleed(m, 'at two device pixels a pixel');
+      await hide(m);
+      const p = await pixels(m), g = geo(m), bad = [];
+      for (const deg of [0, 45, 90, 200, 315]) { const why = crisp(ray(p, g, deg, g.R - 6, g.R + 60), g.R); if (why) bad.push(deg + ' deg: ' + why); }
+      eq(bad, [], 'the edge at two device pixels a pixel');
+    } finally { gone(m); }
+  },
+  // Spec 5.4: on any line out from the center the brightest point is at the edge, and from there outward the glow
+  // never rises, at every size, thickness, softness and intensity.
+  async 'crisp-edge'() {
+    for (const size of [400, 900]) {
+      const m = await mount(deep(BARE, FLARE), null, size);
+      try {
+        await hide(m);
+        const g = geo(m), bad = [];
+        m.globe.update({ flare: { enabled: false } }); await wait(650);
+        let top = 0; const off = await pixels(m);
+        for (let i = 3; i < off.data.length; i += 4) top = Math.max(top, off.data[i]);
+        eq(top, 0, size + ' px: without the flare this design should draw nothing');
+        m.globe.update({ flare: { enabled: true } }); await wait(650);
+        for (const thickness of [0.02, 0.3, 1]) for (const softness of [0, 1]) for (const intensity of [0.5, 1, 2]) {
+          m.globe.update({ flare: { thickness: thickness, softness: softness, intensity: intensity } });
+          const p = await pixels(m);
+          for (const deg of [0, 45, 90, 200, 315]) {
+            const why = crisp(ray(p, g, deg, g.R - 6, g.R * (1 + thickness) + 8), g.R);
+            if (why) bad.push([size, thickness, softness, intensity, deg].join('/') + ': ' + why);
+          }
+        }
+        eq(bad.slice(0, 6), [], bad.length + ' lines (size/thickness/softness/intensity/degrees) where the edge is not crisp');
+      } finally { gone(m); }
+    }
+  },
+  // Nothing is drawn past extent(), and nothing is cut off by the quad that extent() sizes.
+  async 'within-extent'() {
+    const m = await mount(deep(BARE, { flare: { enabled: true, motion: 'none', thickness: 0.1, intensity: 2 } }));
+    try {
+      await hide(m);
+      for (const more of [{}, { underGlow: true }, { underGlow: false, thickness: 0.02 }]) {
+        m.globe.update({ flare: more }); await wait(650);
+        const p = await pixels(m), g = geo(m), f = m.globe.getConfig().flare, far = g.R * (1 + G().flare.util.extent(f)) + 2;
+        let beyond = 0, cut = 0, lit = 0;
+        each(p, g, (d, i) => { const a = p.data[i + 3]; if (!a) return; if (d > far) beyond++; else if (d > far - 3 && a > 1) cut++; else if (d > g.R + 1) lit++; });
+        const what = JSON.stringify(more) + ' (extent ' + (far - g.R).toFixed(1) + ' px)';
+        ok(far < Math.hypot(g.W, g.H) / 2 - 20, what + ': the box is too small to see past the extent');
+        eq([beyond, cut], [0, 0], what + ': pixels lit past the extent, and pixels cut off at it');
+        ok(lit > 100, what + ': the flare drew nothing');
+      }
+    } finally { gone(m); }
+  },
+  // Gradient, under glow and Respect sun do what Atmosphere's do, outside the edge only.
+  async 'look'() {
+    const m = await mount(deep(BARE, { globe: { scale: 0.5, backgroundTransparent: false }, colors: { background: '#000000', flare: '#FF0000', flareInner: '#0000FF' }, flare: { enabled: true, motion: 'none', thickness: 0.3, softness: 1 } }));
+    try {
+      await hide(m);
+      const g = geo(m), at = (p, dx, dy) => { const i = (Math.floor(g.cy + dy) * p.w + Math.floor(g.cx + dx)) * 4; return [p.data[i], p.data[i + 1], p.data[i + 2], p.data[i + 3]]; };
+      let p = await pixels(m), c = at(p, 0, -g.R - 3);
+      ok(c[0] > 60 && c[2] < 20, 'gradient off: the edge should be the flare color: ' + c);
+      await set(m, { flare: { gradient: true } });
+      p = await pixels(m); c = at(p, 0, -g.R - 3);
+      ok(c[2] > 60 && c[2] > c[0] * 2, 'gradient on: the edge should be the inner color: ' + c);
+      c = at(p, 0, -g.R - g.R * 0.13);                              // past 0.35 of the thickness the inner color is gone
+      ok(c[0] > 20 && c[0] > c[2] * 2, 'gradient on: further out should be the flare color: ' + c);
+
+      await set(m, { flare: { gradient: false }, globe: { backgroundTransparent: true } });
+      const below = q => { let n = 0; each(q, g, (d, i, x, y) => { if (d > g.R * 1.5 && d < g.R * 1.65 && y > g.cy && Math.abs(x - g.cx) < g.R * 0.3 && q.data[i + 3] > 0) n++; }); return n; };
+      const plain = await pixels(m);
+      eq(below(plain), 0, 'without the under glow nothing is lit well below the globe');
+      await set(m, { flare: { underGlow: true } });
+      const under = await pixels(m);
+      ok(below(under) > 50, 'the under glow should light the space below the globe: ' + below(under));
+      eq(diffs(plain, under, g, inside(g)), 0, 'pixels inside the globe that the under glow changed');
+
+      await set(m, { flare: { underGlow: false }, light: { enabled: true, mode: 'manual', azimuth: 90, elevation: 0 } });
+      p = await pixels(m);
+      // 4.5 px outside the edge on either side: the pixel at +4 and the pixel at -5
+      const right = at(p, g.R + 4, 0)[3], left = at(p, -g.R - 5, 0)[3];
+      ok(right > left + 40, 'Respect sun: the side the sun is on should be brighter: right ' + right + ', left ' + left);
+      await set(m, { flare: { respectSun: false } });
+      p = await pixels(m);
+      ok(Math.abs(at(p, g.R + 4, 0)[3] - at(p, -g.R - 5, 0)[3]) <= 2, 'Respect sun off: both sides the same: ' + at(p, g.R + 4, 0)[3] + ' vs ' + at(p, -g.R - 5, 0)[3]);
+    } finally { gone(m); }
+  },
+  // Switching the flare on or off eases it over 0.45 s.
+  async 'eases-in'() {
+    moving();
+    const m = await mount(deep(BARE, { flare: { enabled: false, motion: 'none' } }));
+    try {
+      await hide(m);
+      const s = m.ctx.state(), spot = [Math.floor(s.cx), Math.floor(s.cy + s.R + 4)];
+      const watch = async on => { m.log.alpha = []; m.log.watch = spot; m.globe.update({ flare: { enabled: on } }); await wait(900); m.log.watch = null; return m.log.alpha; };
+      const up = await watch(true);
+      ok(new Set(up).size >= 5 && up.every((v, i) => !i || v >= up[i - 1]) && up[up.length - 1] > 100, 'the flare did not ease in: ' + up.join());
+      const down = await watch(false);
+      ok(new Set(down).size >= 5 && down.every((v, i) => !i || v <= down[i - 1]) && down[down.length - 1] === 0, 'the flare did not ease out: ' + down.join());
+    } finally { gone(m); }
+  },
+  // needs reduced motion emulated: the flare is there, or gone, in one frame
+  async 'eases-in-still'() {
+    ok(still(), 'this check needs reduced motion emulated');
+    const m = await mount(deep(BARE, { flare: { enabled: false, motion: 'none' } }));
+    try {
+      await hide(m);
+      const s = m.ctx.state();
+      m.log.alpha = []; m.log.watch = [Math.floor(s.cx), Math.floor(s.cy + s.R + 4)];
+      m.globe.update({ flare: { enabled: true } }); await wait(400);
+      const up = m.log.alpha.slice(); m.log.alpha = [];
+      m.globe.update({ flare: { enabled: false } }); await wait(400);
+      ok(up.length > 0 && up[0] > 100 && new Set(up).size === 1, 'on: ' + up.join());
+      ok(m.log.alpha.length > 0 && m.log.alpha.every(v => v === 0), 'off: ' + m.log.alpha.join());
+    } finally { gone(m); }
+  },
+  // The browser takes the graphics context away and gives it back: the flare is there again, as it was.
+  async 'restore'() {
+    const m = await mount(deep(FLARE, { flare: { gradient: true, underGlow: true } }));
+    try {
+      const before = await pixels(m), g = geo(m), ext = m.ctx.gl.getExtension('WEBGL_lose_context');
+      ok(!!ext, 'this browser cannot lose a context on request');
+      const said = await errorsDuring(async () => {
+        ext.loseContext(); await wait(200);
+        eq(m.globe.getStats().status, 'error', 'status while lost');
+        ext.restoreContext();
+        await until(() => m.globe.getStats().status === 'ready', 6000, 'the globe to come back');
+      });
+      eq(said.filter(x => x.indexOf('flare') >= 0), [], 'what the flare said');
+      await settle(m, 900);
+      eq(diffs(await pixels(m), before, g, outside(g)), 0, 'pixels outside the edge that differ after the restore');
+    } finally { gone(m); }
+  },
+  // A flare whose shader does not build: one message, and the globe draws as if it had no flare.
+  async 'shader-failure'() {
+    const plain = await mount({});
+    let off = null;
+    try { off = await pixels(plain); } finally { gone(plain); }
+    let m = null, said = [];
+    breakShader = true;
+    try { said = await errorsDuring(async () => { m = await mount(FLARE); await pixels(m); m.globe.update({ flare: { intensity: 1.5 } }); await pixels(m); }); }
+    finally { breakShader = false; }
+    try {
+      eq(m.globe.getStats().status, 'ready', 'status');
+      eq(said.length, 1, 'console errors: ' + JSON.stringify(said).slice(0, 400));
+      ok(said[0].indexOf('Globe module "flare" could not build its shader, so this globe goes without its flare:') === 0, 'what was said: ' + said[0].slice(0, 200));
+      ok(same(await pixels(m), off), 'a globe whose flare shader is broken should draw as one without a flare');
+    } finally { gone(m); }
+    const back = await mount(FLARE);
+    try { const g = geo(back); ok(diffs(await pixels(back), off, g, outside(g)) > 200, 'the next globe has no flare either'); } finally { gone(back); }
+  },
+  // A canvas the page lent: it keeps its graphics context when the globe is destroyed, so the module must clean up.
+  async 'lent-canvas'() {
+    const el = box(), canvas = document.createElement('canvas');
+    canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block';
+    el.append(canvas);
+    let m = null;
+    try {
+      const said = await errorsDuring(async () => {
+        m = await mount(FLARE, null, 0, canvas);
+        const gl = m.ctx.gl, program = m.log.program;
+        ok(gl.isProgram(program), 'the probe did not see the flare\'s program');
+        m.globe.destroy();
+        ok(!gl.isContextLost(), 'a lent canvas should keep its context');
+        ok(!gl.isProgram(program), 'destroy() left the flare\'s program behind');
+        m = await mount(FLARE, null, 0, canvas);
+        eq(m.ctx.gl.getError(), 0, 'GL error on the second globe');
+        const g = geo(m), on = await pixels(m);
+        await set(m, { flare: { enabled: false } });
+        ok(diffs(on, await pixels(m), g, outside(g)) > 200, 'the second globe on the canvas has no flare');
+      });
+      eq(said, [], 'console errors');
+    } finally { if (m) { m.globe.destroy(); ctxs.delete(el); logs.delete(el); } el.remove(); }
+  }
+};
+
+export async function run(names) {
+  const out = { pass: 0, fail: [] };
+  for (const name of names || Object.keys(checks)) {
+    try { if (!checks[name]) throw new Error('no such check'); await checks[name](); out.pass++; }
+    catch (e) { out.fail.push({ name: name, message: String(e && e.message || e) }); }
+  }
+  return out;
+}
+export { checks };
