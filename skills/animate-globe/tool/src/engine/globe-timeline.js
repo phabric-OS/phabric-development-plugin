@@ -64,6 +64,7 @@ const PROPS = {
   opacity: [['opacity', 'opacity', 'mul', 0, 1]],
   light: [['azimuth', 'light.azimuth', 'add'], ['elevation', 'light.elevation', 'add', -90, 90], ['timeOfDay', 'light.clock', 'add']],
   atmosphere: [['intensity', 'atmosphere.intensity', 'mul', 0, 4]],
+  flare: [['intensity', 'flare.intensity', 'mul', 0, 4]],
   landReveal: [['amount', 'reveal', 'mul', 0, 1]],
   draw: [['amount', 'draw', 'mul', 0, 1], ['style', 'drawStyle', 'set']],   // read by the draw module, which keeps the style names
   landStyle: [['style', 'land.style', 'set']],

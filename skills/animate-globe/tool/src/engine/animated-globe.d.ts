@@ -4,7 +4,7 @@
 export type GradientId = 'theme' | 'golden' | 'dusk' | 'twilight' | 'aurora' | 'ember' | 'ice' | 'neon' | 'mono';
 export type FontId = 'system-sans' | 'system-serif' | 'system-mono' | 'inter' | 'dm-sans' | 'manrope' | 'space-grotesk' | 'sora' | 'archivo' | 'bebas-neue' | 'playfair-display' | 'fraunces' | 'jetbrains-mono';
 export type LandStyle = 'dots' | 'outline' | 'solid' | 'dotsOutline' | 'halftone' | 'hex' | 'hatch' | 'contour' | 'mesh';
-export type KeyframeType = 'zoom' | 'position' | 'rotation' | 'flyTo' | 'rotationSpeed' | 'opacity' | 'light' | 'atmosphere' | 'landReveal' | 'draw' | 'landStyle' | 'theme' | 'arcs' | 'markers' | 'overlayBegin' | 'overlayPause' | 'overlayStop' | 'overlayFadeIn' | 'overlayFadeOut';
+export type KeyframeType = 'zoom' | 'position' | 'rotation' | 'flyTo' | 'rotationSpeed' | 'opacity' | 'light' | 'atmosphere' | 'flare' | 'landReveal' | 'draw' | 'landStyle' | 'theme' | 'arcs' | 'markers' | 'overlayBegin' | 'overlayPause' | 'overlayStop' | 'overlayFadeIn' | 'overlayFadeOut';
 /** How a `draw` keyframe draws the globe. Its `from` and `to` hold `amount` (0 nothing drawn, 1 the finished design) and `style`. */
 export type DrawStyle = 'line' | 'spiral' | 'stipple' | 'sweep' | 'poles' | 'ripple' | 'scatter';
 export type Ease = 'linear' | 'easeIn' | 'easeOut' | 'easeInOut' | 'spring';
@@ -144,6 +144,27 @@ export interface GlobeAtmosphere {
   respectSun: boolean;
 }
 
+/** How the Atmospheric Flare moves. `none` is still. */
+export type FlareMotion = 'none' | 'flicker' | 'breathe' | 'solar' | 'aurora' | 'wind' | 'pulse';
+/** @section flare */
+export interface GlobeFlare {
+  enabled: boolean;
+  intensity: number;
+  thickness: number;
+  softness: number;
+  gradient: boolean;
+  underGlow: boolean;
+  respectSun: boolean;
+  motion: FlareMotion;
+  speed: number;
+  strength: number;
+  detail: number;
+  eruptions: number;
+  eruptionSize: number;
+  angle: number;
+  seed: number;
+}
+
 /** @section colors */
 export interface GlobeColors {
   background: Hex;
@@ -159,6 +180,8 @@ export interface GlobeColors {
   glowInner: Hex;
   light: Hex;
   cityLights: Hex;
+  flare: Hex;
+  flareInner: Hex;
 }
 
 /** @section overlays */
@@ -231,6 +254,7 @@ export interface GlobeConfig {
   arcs: GlobeArcs;
   light: GlobeLight;
   atmosphere: GlobeAtmosphere;
+  flare: GlobeFlare;
   colors: GlobeColors;
   overlays: GlobeOverlay[];
   timeline: GlobeTimeline;

@@ -706,10 +706,16 @@ const DEFAULT_CONFIG = {
     colorMode: 'solid', gradient: 'golden', shadowMode: 'flat', shadowGradient: 'dusk'
   },
   atmosphere: { enabled: false, intensity: 1, thickness: 0.25, softness: 0.5, gradient: false, underGlow: false, respectSun: true },
+  // A glow that stays outside the globe's edge and has a motion of its own; drawn by the flare module. motion: none | flicker |
+  // breathe | solar | aurora | wind | pulse. strength: how much the motion does. detail: its fine structure (rays, curtains,
+  // streaks, rings). eruptions and eruptionSize: solar. angle: where the wind blows to (0 up, 90 right). seed: the pattern.
+  flare: { enabled: false, intensity: 1, thickness: 0.3, softness: 0.5, gradient: false, underGlow: false, respectSun: true,
+    motion: 'flicker', speed: 1, strength: 0.5, detail: 0.5, eruptions: 0.4, eruptionSize: 0.5, angle: 90, seed: 1 },
   colors: {
     background: '#0A0A0A', ocean: '#000000', dots: '#FFFFFF', fill: '#333333', outline: '#FFFFFF', grid: '#616161',
     markers: '#00E5FF', arcStart: '#FFFFFF', arcEnd: '#00E5FF',
-    glow: '#8FB8FF', glowInner: '#FFFFFF', light: '#FFF1DC', cityLights: '#FFD9A0'
+    glow: '#8FB8FF', glowInner: '#FFFFFF', light: '#FFF1DC', cityLights: '#FFD9A0',
+    flare: '#FFB45C', flareInner: '#FFF1D6'   // new colors go last: the designer's theme lists are in this order
   },
   overlays: [],                // text and logos (at most 12), each filled out from OVERLAY; drawn by the overlays module
   // The journey into this design (spec 10): keyframes (at most 64), each filled out from KEYFRAME; played by the timeline
@@ -721,7 +727,7 @@ const DEFAULT_CONFIG = {
 const KEYFRAME = { type: 'zoom', at: 0, dur: 1, ease: 'easeOut', target: '', group: '', from: null, to: null };
 // The values each type takes in from and to: a number, 'design', { rel: n }, a switch, or a name.
 const KEYFRAME_KEYS = {};
-('zoom:scale|position:x,y|rotation:lat,lon|flyTo:city,lat,lon|rotationSpeed:speed,direction|opacity:opacity|light:azimuth,elevation,timeOfDay|atmosphere:intensity|' +
+('zoom:scale|position:x,y|rotation:lat,lon|flyTo:city,lat,lon|rotationSpeed:speed,direction|opacity:opacity|light:azimuth,elevation,timeOfDay|atmosphere:intensity|flare:intensity|' +
   'landReveal:amount|draw:amount,style|landStyle:style|theme:colors|arcs:enabled|markers:show|overlayBegin:|overlayPause:|overlayStop:|overlayFadeIn:|overlayFadeOut:')
   .split('|').forEach(t => { const a = t.split(':'); KEYFRAME_KEYS[a[0]] = a[1] ? a[1].split(',') : []; });
 // One overlay's settings (spec 9.2). Placement fields that the attach mode doesn't use are kept but ignored.
@@ -749,6 +755,9 @@ const RANGES = {
   'light.azimuth': [0, 360, 1], 'light.elevation': [-90, 90, 1], 'light.intensity': [0, 2, 0.01],
   'light.ambient': [0, 1, 0.01], 'light.softness': [0.01, 1, 0.01], 'light.duration': [5, 86400, 1],
   'atmosphere.intensity': [0, 2, 0.01], 'atmosphere.thickness': [0.02, 1, 0.01], 'atmosphere.softness': [0, 1, 0.01],
+  'flare.intensity': [0, 2, 0.01], 'flare.thickness': [0.02, 1, 0.01], 'flare.softness': [0, 1, 0.01], 'flare.speed': [0.1, 3, 0.01],
+  'flare.strength': [0, 1, 0.01], 'flare.detail': [0, 1, 0.01], 'flare.eruptions': [0, 1, 0.01], 'flare.eruptionSize': [0, 1, 0.01],
+  'flare.angle': [0, 360, 1], 'flare.seed': [1, 9999, 1],
   'container.widthPx': [120, 4096, 1], 'container.heightPx': [120, 4096, 1], 'container.aspect': [0.25, 4, 0.0001],
   'container.x': [-2048, 4096, 1], 'container.y': [-2048, 4096, 1], 'container.radius': [0, 64, 1],
   'ocean.opacity': [0, 1, 0.01], 'ocean.blur': [0, 1, 0.01], 'ocean.edge': [0, 1, 0.01],
@@ -766,7 +775,7 @@ const GRADIENTS = Object.freeze([
   ['mono', 'Mono', ['#FFFFFF', '#6B6B6B']]
 ].map(g => Object.freeze({ id: g[0], name: g[1], stops: Object.freeze(g[2]) })));
 const GRADIENT_IDS = ['theme'].concat(GRADIENTS.map(g => g.id));
-const INTEGERS = { 'markers.count': 1, 'markers.seed': 1, 'arcs.count': 1,
+const INTEGERS = { 'markers.count': 1, 'markers.seed': 1, 'arcs.count': 1, 'flare.seed': 1,
   'container.widthPx': 1, 'container.heightPx': 1, 'container.x': 1, 'container.y': 1, 'container.radius': 1 };
 const ENUMS = {
   'container.width': ['responsive', 'fixed'],
@@ -787,7 +796,8 @@ const ENUMS = {
   'arcs.endpoint': ['pulse', 'dot', 'none'],
   'arcs.source': ['markers', 'cities'],
   'light.mode': ['manual', 'time'],
-  'light.direction': [1, -1]
+  'light.direction': [1, -1],
+  'flare.motion': ['none', 'flicker', 'breathe', 'solar', 'aurora', 'wind', 'pulse']
 };
 const FONT_IDS = ['system-sans', 'system-serif', 'system-mono', 'inter', 'dm-sans', 'manrope', 'space-grotesk', 'sora', 'archivo', 'bebas-neue', 'playfair-display', 'fraunces', 'jetbrains-mono'];
 // Overlay fields go in the same tables, as "overlays.<field>".
@@ -1869,7 +1879,7 @@ const ARC_SEGMENTS = 72, MAX_ARCS = 96, MAX_SPRITES = 512;
  * globe created after they are registered.
  * ------------------------------------------------------------------ */
 const MODULES = [];
-// mod: { name, init(ctx) -> { frame(dt) -> moving?, draw(gl), reconcile(prev, cfg), resize(), restore(), destroy() }, cleanSvg? },
+// mod: { name, init(ctx) -> { frame(dt) -> moving?, under(gl), draw(gl), reconcile(prev, cfg), resize(), restore(), destroy() }, cleanSvg? },
 // every hook optional. restore() follows a lost graphics context coming back.
 function use(mod) {
   if (!mod || typeof mod.name !== 'string' || typeof mod.init !== 'function') throw new Error('AnimatedGlobe.use needs { name, init(ctx) }.');
@@ -1877,11 +1887,11 @@ function use(mod) {
   if (i >= 0) MODULES[i] = mod; else MODULES.push(mod);
   return API;
 }
-// Overlays and a timeline need their modules; without one, say so once per page.
+// Overlays, a timeline and a flare need their modules; without one, say so once per page.
 const saidMissing = {};
 function noteMissing(c) {
-  for (const n of ['overlays', 'timeline']) {
-    if (saidMissing[n] || !(n === 'overlays' ? c.overlays.length : c.timeline.enabled && c.timeline.keyframes.length) || MODULES.some(m => m.name === n)) continue;
+  for (const n of ['overlays', 'timeline', 'flare']) {
+    if (saidMissing[n] || !(n === 'overlays' ? c.overlays.length : n === 'flare' ? c.flare.enabled : c.timeline.enabled && c.timeline.keyframes.length) || MODULES.some(m => m.name === n)) continue;
     saidMissing[n] = true;
     console.info('The ' + n + " module isn't loaded, so this globe goes without its " + n + '.');
   }
@@ -2552,6 +2562,7 @@ function create(target, userConfig, options) {
         hovering: hovering, dragging: dragging, inputs: inputs }),
       override(path, value) { if (value === undefined) delete over[path]; else over[path] = value; overDirty = dirty = true; },
       value: path => over[path],
+      color: C,                                                    // name -> [r, g, b], each 0..1, as eased just now
       // Turns the globe to face a place by the shortest way; now: without easing there.
       view(la, lo, now) {
         latT = clamp(la, -90, 90); lonT += wrap180(lo - wrap180(lonT)); velLat = velLon = 0;
@@ -2727,6 +2738,9 @@ function create(target, userConfig, options) {
       p.v2('uUnderDir', ux, uy); p.v3('uSun', sunView);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
+    // Modules draw under the globe here: the unit quad is bound (attribute 0: corners -1..1, four vertices, TRIANGLE_STRIP),
+    // blending is premultiplied "over", the frame is the target. A module may change the program in use and nothing else.
+    if (mods.length) hook('under', gl);
 
     const s = P.surface.use();
     s.v4('uRect', cx / W * 2 - 1, cy / H * 2 - 1, (R + 2) / W * 2, (R + 2) / H * 2);
@@ -3982,6 +3996,7 @@ const PROPS = {
   opacity: [['opacity', 'opacity', 'mul', 0, 1]],
   light: [['azimuth', 'light.azimuth', 'add'], ['elevation', 'light.elevation', 'add', -90, 90], ['timeOfDay', 'light.clock', 'add']],
   atmosphere: [['intensity', 'atmosphere.intensity', 'mul', 0, 4]],
+  flare: [['intensity', 'flare.intensity', 'mul', 0, 4]],
   landReveal: [['amount', 'reveal', 'mul', 0, 1]],
   draw: [['amount', 'draw', 'mul', 0, 1], ['style', 'drawStyle', 'set']],   // read by the draw module, which keeps the style names
   landStyle: [['style', 'land.style', 'set']],
@@ -4434,6 +4449,342 @@ G.use({ name: 'draw', init: init, glsl: s => patch(s).src });
 })(typeof window !== 'undefined' ? window : typeof globalThis !== 'undefined' ? globalThis : this);
 </script>
 
+<script id="globe-flare">
+/* Flare module: the Atmospheric Flare, a glow that stays outside the globe's edge and has a motion of its own
+ * (docs/specs/2026-12-11-globe-atmospheric-flare-design.md). Optional: an export carries this block only when a design
+ * has its flare on. It registers itself with the engine and touches no DOM.
+ * Two halves. Signals: plain functions that turn the settings, a clock and the seed into a few numbers per frame.
+ * Field: one fragment shader that turns those numbers into the picture, and cuts it off at the globe's edge. */
+(function (root) {
+'use strict';
+const G = root.AnimatedGlobe;
+if (!G) return;
+
+// The index is the shader's motion number.
+const MOTIONS = Object.freeze(['none', 'flicker', 'breathe', 'solar', 'aurora', 'wind', 'pulse']);
+const TAU = Math.PI * 2;
+const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+// v moved towards target by dt / seconds, never past it.
+const ramp = (v, target, dt, seconds) => (seconds > 0 ? (v < target ? Math.min(target, v + dt / seconds) : Math.max(target, v - dt / seconds)) : target);
+
+/* ------------------------------------------------------------------ *
+ * Signals: pure. Nothing is kept from one call to the next, so a motion
+ * can be stopped, resumed and replayed, and a test can pin the clock.
+ * ------------------------------------------------------------------ */
+// A number from 0 up to 1 out of three whole numbers: the same in, the same out. Every random choice comes from here.
+function rnd(a, b, c) {
+  let h = Math.imul(a | 0, 0x9E3779B1) ^ Math.imul(b | 0, 0x85EBCA6B) ^ Math.imul(c | 0, 0xC2B2AE35);
+  h = Math.imul(h ^ (h >>> 15), 0x2C1B3C6D); h = Math.imul(h ^ (h >>> 12), 0x297A2D39);
+  return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
+}
+// 0 to 1 with an eased start and end.
+const smooth = v => (v <= 0 ? 0 : v >= 1 ? 1 : v * v * (3 - 2 * v));
+// Smooth noise of t, 0..1: a random number at every whole t, eased between them.
+function noise(seed, salt, t) {
+  const i = Math.floor(t), a = rnd(seed, salt, i);
+  return a + (rnd(seed, salt, i + 1) - a) * smooth(t - i);
+}
+// The sun's side as a unit vector on the screen, or null when it has none (off, or almost straight behind or in front).
+function side(sun) {
+  const l = sun ? Math.hypot(sun[0], sun[1]) : 0;
+  return l > 0.15 ? [sun[0] / l, sun[1] / l] : null;
+}
+
+const SLOT = 0.5, LIFE = 4;                                          // clock seconds: one slot, and the longest an eruption lasts
+// The eruptions in flight at a clock time, youngest first, at most six. Time is cut into slots; a slot has one eruption
+// or none, and everything about it comes from the seed and the slot's number. The seventh is dropped: one that would
+// start while six older ones burn never starts, so none is cut short to make room. Older ones that were dropped
+// themselves count too, which keeps the rule a matter of the eight slots before it and of nothing else.
+//   id: the slot.  angle: radians, 0 up, clockwise.  width: half-width in radians.  age: 0..1 of its life.
+//   size: peak height in radii.  kind: 0 a jet, 1 a loop.
+// sun: [x, y, z] in view space, or null. With a sun that has a side, more of them start on that side.
+function events(flare, clock, sun) {
+  const e = flare.eruptions, out = [];
+  if (!(e > 0)) return out;
+  // seconds between eruptions, on average: 12 at 0.1, 1 at 1, and without end towards 0
+  const chance = SLOT / (e < 0.1 ? 1.2 / e : Math.pow(12, (1 - e) / 0.9)), s = side(sun), last = Math.floor(clock / SLOT);
+  // a slot's eruption: whether it has one, when it starts, how long it lasts
+  const has = n => rnd(flare.seed, 1, n) < chance, from = n => (n + rnd(flare.seed, 2, n)) * SLOT, life = n => 2 + 2 * rnd(flare.seed, 3, n);
+  for (let n = last; n >= last - LIFE / SLOT - 1; n--) {
+    if (!has(n)) continue;
+    const t0 = from(n), age = (clock - t0) / life(n);
+    if (age < 0 || age >= 1) continue;
+    let older = 0;
+    for (let m = n - LIFE / SLOT; m < n; m++) if (has(m) && from(m) + life(m) > t0) older++;
+    if (older >= 6) continue;
+    const kind = rnd(flare.seed, 4, n) < 1 / 3 ? 1 : 0, size = (0.1 + 0.5 * flare.eruptionSize) * (0.45 + 0.55 * rnd(flare.seed, 5, n));
+    let angle = rnd(flare.seed, 6, n) * TAU;
+    if (s) { const d = angle - Math.PI; angle = Math.atan2(s[0], s[1]) + d * Math.abs(d) / Math.PI; }   // squeezed towards the sun's side
+    out.push({ id: n, angle: ((angle % TAU) + TAU) % TAU, width: kind ? size * (0.6 + 0.5 * rnd(flare.seed, 7, n)) : 0.03 + 0.05 * rnd(flare.seed, 7, n),
+      age: age, size: size, kind: kind });
+  }
+  return out;
+}
+
+// The numbers the shader needs for one frame.
+//   motion: its number.  gain: brightness of the whole ring.  reach: how far the whole ring reaches.
+//   k: strength x w, how much happens.  wind: a unit vector, where the wind blows to.
+//   rings: the phase (0..1) of each ring in flight.  events: the eruptions in flight.
+//   calm: 1 up to speed 1, then 1 / speed. The parts that change fastest are damped by it, so that a higher speed
+//   makes the motion quicker and never a strobe: no step from one frame to the next grows with the speed.
+// w: the events weight, 0 at rest and 1 in full motion. With k at 0 gain and reach are 1, and no ring or eruption flies.
+// sun: [x, y, z] in view space when the flare respects a sun that is on, else null.
+function signals(flare, clock, w, sun) {
+  const name = flare.motion, k = flare.strength * w, seed = flare.seed, a = flare.angle * Math.PI / 180, s = name === 'wind' && side(sun);
+  const calm = Math.min(1, 1 / (flare.speed || 1));
+  const out = { motion: Math.max(MOTIONS.indexOf(name), 0), gain: 1, reach: 1, k: k, w: w, detail: flare.detail, calm: calm,
+    wind: s ? [-s[0], -s[1]] : [Math.sin(a), Math.cos(a)], rings: [], events: [] };
+  if (!(k > 0)) return out;
+  if (name === 'flicker') {
+    // A candle: a slow drift, a fast faint tremble, and now and then a gutter. One slot of time in four has a gutter:
+    // a dip that falls in 0.15 s and recovers in a third of a second.
+    const n = Math.floor(clock / 0.9), t = clock - (n + rnd(seed, 14, n) * 0.4) * 0.9;
+    const dip = rnd(seed, 13, n) < 0.25 ? (0.3 + 0.2 * rnd(seed, 15, n)) * (t < 0.15 ? smooth(t / 0.15) : 1 - smooth((t - 0.15) / 0.33)) : 0;
+    out.gain = clamp(1 + k * ((noise(seed, 11, clock * 1.3) - 0.6) * 0.45 + calm * ((noise(seed, 12, clock * 7) - 0.5) * 0.12 - dip)), 1 - k, 1.25);
+    out.reach = 1 + (out.gain - 1) * 0.35;                           // the flame shortens as it dims
+  } else if (name === 'breathe') {
+    const b = -Math.cos(clock / 4 * TAU) / 2;                        // -0.5 breathed out, 0.5 breathed in
+    out.gain = 1 + k * b * 0.8; out.reach = 1 + k * b;
+  } else if (name === 'pulse') {
+    // The rim brightens as each ring leaves: up to its peak over the first stretch of the ring's way (a tenth of a
+    // second at speed 1 and above), then away. Past two rings a second the flash shrinks with the cube of the rate, so
+    // rings that leave often flash faintly.
+    const n = 1 + Math.round(flare.detail * 3), rate = n * (flare.speed || 1) / 2.4, flash = 0.45 * (rate > 2 ? Math.pow(2 / rate, 3) : 1), up = 1 / (24 * calm);
+    for (let i = 0; i < n; i++) { const p = (clock / 2.4 + i / n) % 1; out.rings.push(p); out.gain += k * flash * (p < up ? p / up : Math.exp((up - p) * 9)); }
+  } else if (name === 'solar') {
+    out.events = events(flare, clock, sun);
+    for (const e of out.events) out.gain += k * e.size * Math.min(e.age * 25, 1) * Math.exp(-e.age * 5);   // a quick flash that decays slowly
+    out.gain = Math.min(out.gain, 1.5);
+  }
+  return out;
+}
+
+// The motion's state, one frame on.
+//   clock: seconds of motion; it runs only while the flare moves.  w: how much happens, 0 at rest and 1 in full motion.
+//   shape: how much of the motion's own structure shows.  shown: the motion being drawn.
+// A change of motion fades w and shape out in a quarter of a second, switches, and fades back, so no motion comes or
+// goes in one frame. still (reduced motion): the still pose, at once.
+function step(st, flare, moving, still, dt) {
+  if (still) return { clock: 0, w: 0, shape: 1, shown: flare.motion };
+  const same = st.shown === flare.motion, w = ramp(st.w, same && moving ? 1 : 0, dt, same ? 0.5 : 0.25), shape = ramp(st.shape, same ? 1 : 0, dt, 0.25);
+  return { clock: st.clock + (moving ? dt * flare.speed : 0), w: w, shape: shape, shown: same || w || shape ? st.shown : flare.motion };
+}
+
+// The farthest the flare can draw, in radii beyond the edge: the quad is sized from it. under: whether the under glow
+// shows (the design's word, unless given: it is still fading out for a moment after it is switched off).
+function extent(flare, under) {
+  const T = flare.thickness, m = flare.motion;
+  let far = T * (m === 'flicker' ? 1.1 : m === 'breathe' ? 1.05 + 0.5 * flare.strength : m === 'solar' ? 1 + 1.8 * flare.detail : m === 'aurora' ? 2.2 : m === 'wind' ? 3 : m === 'pulse' ? 2 : 1);
+  if (m === 'solar' && flare.eruptions > 0) far = Math.max(far, (0.1 + 0.5 * flare.eruptionSize) * 1.6);   // a jet's head travels on past its peak
+  if (under === undefined ? flare.underGlow : under) far = Math.max(far, 0.08 + 2.1 * T);
+  return Math.max(far, 0.1);                                         // the rim line is a tenth of a radius at its longest
+}
+
+/* ------------------------------------------------------------------ *
+ * Field: the shader. q is a pixel's place in globe radii from the center,
+ * d its distance, h its height above the edge, x that height in halo
+ * thicknesses. The glow is Atmosphere's recipe without its fade-in
+ * towards the edge: a halo plus a tight line at the rim, lit by the sun
+ * as far as the flare respects it, and a pool of light below.
+ * The edge mask is one minus the coverage the surface shader gives the
+ * disc's own edge, so the two meet along one antialiased ring. It is
+ * applied once, last, to everything: nothing is added after it.
+ * ------------------------------------------------------------------ */
+const VS = `#version 300 es
+layout(location = 0) in vec2 aCorner;
+uniform vec4 uRect;
+void main() { gl_Position = vec4(uRect.xy + aCorner * uRect.zw, 0.0, 1.0); }`;
+// uLook: strength, thickness, how fast the halo falls away, gradient. uUnder: where the under glow pools (x, y) and how
+// much of it. uSun: the sun in view space, and how far the flare respects it. uSig: gain, reach, k, detail (signals).
+// uMot: the motion's number, the motion clock, the seed, and how much of the motion's own structure shows.
+// uFlow: where the wind blows to (x, y), the design's strength, and calm. uRing: the phase of each ring in flight, or -1.
+// uEv: the eruptions in flight, each (angle, half-width or minus a loop's, age, size); size 0 is an empty slot.
+// vn: smooth noise, 0..1, that repeats every `per` along x, so it can run round the ring without a seam. The wrap is
+// taken half a step off the whole numbers: mod() of a whole multiple of `per` may come back as `per`, not 0, on
+// some graphics cards, and the ring would show a seam. The place within a cell is p - floor(p), not fract(p): the two
+// can disagree for a pixel that sits exactly on a cell's line, which draws that line. fbm: three octaves of vn.
+// Along y the noise repeats every 1080 cells. The clock runs along y, and it starts again every 3600 seconds (uMot):
+// each rate the clock is multiplied by makes 3600 seconds a whole number of 1080 cells, in every octave, so the
+// picture just after the clock starts again is the one just before. The wind's gusts run along x: 2520 cells, 40 x 63.
+//
+// Solar flare (motion 3). The corona is noise stretched along the radius and carried outward by the clock, bent by a
+// second noise so it boils: it brightens and dims the halo in patches and shortens its reach here and there. The rays
+// lengthen the reach, up to 2.8 times, at angles the seed picks. An eruption is a loop or a jet. A loop is a ring
+// centered on the edge that grows, then thins: the mask hides its inner half, which leaves an arch. A jet is a tongue
+// that narrows to its tip, and a head that starts at the tip, leaves it and travels on as a widening arc.
+// Aurora (4): curtains. Their height follows a noise with 6 to 24 swells round the ring (up to 2.2 thicknesses) and
+// they are made of fine rays, four to a swell; they drift round, and in motion the rays shimmer and dip. The color
+// swings between the two flare colors twice round the ring.
+// Solar wind (5): the halo is pressed thin and bright where the wind comes from. Downwind a tail runs out to 3
+// thicknesses and narrows as it goes, in streaks that lie along the wind and flow down it; it gusts with strength.
+// The sun does not dim the tail.
+const FS = `#version 300 es
+precision highp float;
+uniform vec2 uCenter;
+uniform float uRadius;
+uniform vec3 uCol, uColIn, uUnder;
+uniform vec4 uLook, uSun, uSig, uRing, uMot, uFlow, uEv[6];
+out vec4 o;
+float hash(vec2 p) { vec3 a = fract(p.xyx * 0.1031 + uMot.z * 0.071); a += dot(a, a.yzx + 33.33); return fract((a.x + a.y) * a.z); }
+float vn(vec2 p, float per) {
+  vec2 i = floor(p), f = p - i;
+  f = f * f * (3.0 - 2.0 * f);
+  float a = mod(i.x + 0.5, per) - 0.5, b = mod(i.x + 1.5, per) - 0.5, c = mod(i.y + 0.5, 1080.0) - 0.5, e = mod(i.y + 1.5, 1080.0) - 0.5;
+  return mix(mix(hash(vec2(a, c)), hash(vec2(b, c)), f.x), mix(hash(vec2(a, e)), hash(vec2(b, e)), f.x), f.y);
+}
+float fbm(vec2 p, float per) {
+  float s = 0.0, a = 0.5;
+  for (int i = 0; i < 3; i++) { s += a * vn(p, per); p *= 2.0; per *= 2.0; a *= 0.5; }
+  return s / 0.875;
+}
+void main() {
+  vec2 q = (gl_FragCoord.xy - uCenter) / uRadius;
+  float d = length(q), mask = clamp((d - 1.0) * uRadius + 0.5, 0.0, 1.0);
+  if (mask <= 0.0) { o = vec4(0.0); return; }
+  vec2 dir = q / d;
+  int m = int(uMot.x + 0.5);
+  float h = max(d - 1.0, 0.0), T = uLook.y, k = uSig.z, gain = uSig.x, reach = uSig.y, tm = uMot.y;
+  float ang = atan(q.x, q.y), ring = ang / 6.2832 + 0.5, add = 0.0, core = 0.0, tail = 0.0, hue = 0.0;
+  if (m == 1) gain *= 1.0 + k * uSig.w * uFlow.w * 1.3 * (vn(vec2(ring * 9.0, tm * 2.4), 9.0) - 0.55);
+  if (m == 3) {
+    float S = uFlow.z * uMot.w, y = h / (0.1 + 0.5 * T), r = vn(vec2(ring * 10.0 + tm * 0.025, 0.5), 10.0), far = max(1.0 - h / (T * (1.0 + 1.8 * uSig.w)), 0.0);
+    float n = fbm(vec2(ring * 48.0 + 1.6 * vn(vec2(ring * 7.0, y * 0.7 + tm * 0.3), 7.0), y - tm * 0.9), 48.0);
+    gain *= 1.0 + S * (n - 0.5);
+    add = max(1.5 * n - 0.5 - h / T, 0.0);
+    add = 2.5 * S * add * add + uSig.w * uMot.w * r * r * far * far * (0.3 + n);
+    for (int i = 0; i < 6; i++) {
+      vec4 e = uEv[i];
+      if (e.w <= 0.0) continue;
+      float t = e.z, s = e.w, up = 1.0 - exp(-t * 6.0), cool = 1.0 - t, v;
+      if (e.y < 0.0) {
+        vec2 c = vec2(sin(e.x), cos(e.x)), p = q - c;
+        v = length(vec2(dot(p, vec2(c.y, -c.x)) / e.y, dot(p, c) / s)) - up + 0.25 * (n - 0.5);
+        v = exp(-v * v / ((0.004 * cool + 0.0006) * (0.3 + 1.4 * n))) * min(cool * 2.5, 1.0);
+      } else {
+        float da = abs(mod(ang - e.x + 0.3 * sin(e.x * 9.0) * h + 3.1416, 6.2832) - 3.1416) / e.y, a = 1.5 + 2.5 * t;
+        v = (h - s * (up + 0.4 * t)) / (s * (0.06 + 0.1 * t));
+        v = 2.0 * max((0.55 + 0.9 * n) * exp(-da * da) - h / (s * up + 0.0001), 0.0) * cool + 0.4 * exp(-v * v - da * da / (a * a)) * cool;
+      }
+      v *= min(t * 12.0, 1.0);
+      add += k * 1.6 * v;
+      core = max(core, v);
+    }
+  }
+  if (m == 4) {
+    float per = floor(6.0 + 18.0 * uSig.w), c = vn(vec2((ring + tm * 0.01) * per, tm * 0.3), per), f = vn(vec2((ring - tm * 0.02) * per * 4.0, tm * 1.5), per * 4.0);
+    add = uMot.w * (0.3 + 1.2 * f * f) * pow(max(1.0 - h / (T * (0.5 + 1.7 * c * (1.0 - 0.4 * k * f))), 0.0), 1.5);
+    hue = uMot.w * smoothstep(0.3, 0.7, 0.5 + 0.5 * sin(12.566 * ring + uMot.z + tm * 0.10472));
+  }
+  if (m == 5) {
+    float a = dot(dir, uFlow.xy), lat = q.x * uFlow.y - q.y * uFlow.x, s = vn(vec2(lat * 12.0 + 32.0, dot(q, uFlow.xy) * 1.5 - tm * 1.2), 64.0);
+    reach *= mix(1.0, 0.45 + 0.55 * smoothstep(-1.0, 0.3, a), uMot.w);
+    gain *= 1.0 + 0.5 * uMot.w * (1.0 - smoothstep(-1.0, 0.2, a));
+    tail = uMot.w * smoothstep(0.0, 0.5, a) * (1.0 - smoothstep(0.5, 1.05, abs(lat) * (1.0 + h))) * pow(max(1.0 - h / (3.0 * T), 0.0), 2.0)
+      * mix(1.0, 3.0 * s * s, uSig.w) * (1.0 + k * (vn(vec2(tm * 0.7, 9.0), 63.0) - 0.5));
+  }
+  float x = h / (T * reach), fade = max(1.0 - x, 0.0);
+  float glow = 0.78 * fade * fade * exp(-uLook.z * x) + 0.4 * exp(-h / 0.014) + add;
+  if (m == 6) for (int i = 0; i < 4; i++) {
+    float p = uRing[i], e = (h - p * 1.6 * T) / (T * (0.05 + 0.2 * p));
+    if (p >= 0.0) glow += k * min(p * 24.0 * uFlow.w, 1.0) * (1.0 - p) * (1.0 - p) * exp(-e * e);
+  }
+  float lit = mix(1.0, mix(0.1, 1.3, smoothstep(-0.35, 0.65, dot(dir, uSun.xy))) + 0.35 * max(-uSun.z, 0.0), uSun.w);
+  float under = pow(max(1.0 - max(length(q - uUnder.xy * (0.1 + 0.3 * T)) - 0.92, 0.0) / (T * 1.8 + 0.06), 0.0), 2.5) * uUnder.z
+    * mix(1.0, 0.25 + 0.75 * smoothstep(-0.6, 0.4, dot(dir, uUnder.xy)), uSun.w);
+  float a = clamp(uLook.x * ((glow * lit + tail) * gain + under), 0.0, 1.0);
+  vec3 c = mix(uCol, uColIn, max(uLook.w * max((1.0 - smoothstep(0.0, 0.35, x)) * min(gain, 1.0), min(core, 1.0)), hue));
+  float grain = (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0 * smoothstep(0.0, 0.004, a);
+  o = vec4(c * a + grain, a) * mask;
+}`;
+const UNIFORMS = ['uRect', 'uCenter', 'uRadius', 'uCol', 'uColIn', 'uLook', 'uUnder', 'uSun', 'uSig', 'uMot', 'uFlow', 'uRing', 'uEv'];
+// Seconds each switch takes to ease: the whole flare, its gradient, its under glow, how far it respects the sun.
+const EASE = { on: 0.45, grad: 0.3, under: 0.4, sun: 0.4 };
+
+/* ------------------------------------------------------------------ *
+ * Running
+ * ------------------------------------------------------------------ */
+function init(ctx) {
+  const gl = ctx.gl, sw = {}, u = {};
+  let prog = null, failed = false, first = true, st = { clock: 0, w: 0, shape: 1, shown: ctx.config().flare.motion };
+  // Moves every switch towards what the design asks (at once on the first call, and for a visitor who asks for
+  // reduced motion). True when one moved, so the frame in which it arrives is drawn too.
+  function ease(dt) {
+    const c = ctx.config(), f = c.flare, now = first || ctx.state().still, to = { on: f.enabled, grad: f.gradient, under: f.underGlow, sun: f.respectSun && c.light.enabled };
+    let busy = false;
+    for (const k in EASE) { const was = sw[k]; sw[k] = ramp(was || 0, to[k] ? 1 : 0, dt, now ? 0 : EASE[k]); if (sw[k] !== was) busy = true; }
+    first = false;
+    return busy;
+  }
+  // The program is built the first time the flare is drawn. If it does not build, the flare is off for this globe,
+  // and the console says so once.
+  function build() {
+    try {
+      const make = (type, src) => { const sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh); return sh; };
+      const vs = make(gl.VERTEX_SHADER, VS), fs = make(gl.FRAGMENT_SHADER, FS), p = gl.createProgram();
+      gl.attachShader(p, vs); gl.attachShader(p, fs); gl.linkProgram(p);
+      const why = gl.getProgramParameter(p, gl.LINK_STATUS) ? '' : gl.getShaderInfoLog(fs) || gl.getShaderInfoLog(vs) || gl.getProgramInfoLog(p) || 'no log';
+      gl.deleteShader(vs); gl.deleteShader(fs);
+      if (why) { gl.deleteProgram(p); throw new Error(why); }
+      prog = p;
+      for (const n of UNIFORMS) u[n] = gl.getUniformLocation(p, n);
+    } catch (err) {
+      failed = true;
+      if (!gl.isContextLost()) console.error('Globe module "flare" could not build its shader, so this globe goes without its flare:', err);
+    }
+    return !!prog;
+  }
+  ease(0);
+  return {
+    // True while the picture changes, so the engine keeps drawing; a flare at rest costs nothing. The flare moves by
+    // the rule the markers and arcs follow: while Preview is on or the pointer is over the globe, and never for a
+    // visitor who asks for reduced motion. With nothing to see, or nothing that moves, the clock stands still.
+    frame(dt) {
+      const c = ctx.config(), f = c.flare, s = ctx.state(), busy = ease(dt), was = st;
+      if (!(sw.on > 0 && f.intensity > 0)) st = { clock: st.clock, w: 0, shape: 1, shown: f.motion };
+      else st = step(st, f, !!(c.globe.preview || s.hovering || s.dragging) && f.strength > 0 && f.motion !== 'none', s.still, dt);
+      return busy || st.clock !== was.clock || st.w !== was.w || st.shape !== was.shape || st.shown !== was.shown;
+    },
+    // Under the globe, over the atmosphere: one quad around all the flare can reach, clipped to the canvas. The engine
+    // has its unit quad bound and blends "over"; this changes the program in use and nothing else.
+    under() {
+      const c = ctx.config(), f = c.flare, s = ctx.state();
+      if (failed || !(sw.on > 0 && f.intensity > 0) || (!prog && !build())) return;
+      // 'flareClock', when another module (or a test) sets it, is the clock, in full motion
+      const pin = ctx.value('flareClock'), now = typeof pin === 'number' && !s.still ? { clock: pin, w: 1, shape: 1, shown: f.motion } : st;
+      const fx = now.shown === f.motion ? f : Object.assign({}, f, { motion: now.shown });   // midway through a change of motion, the one still shown
+      const far = s.R * (1 + Math.max(extent(f, sw.under > 0), extent(fx, false))) + 2, x0 = Math.max(s.cx - far, 0), x1 = Math.min(s.cx + far, s.W), y0 = Math.max(s.cy - far, 0), y1 = Math.min(s.cy + far, s.H);
+      if (x1 <= x0 || y1 <= y0) return;
+      const sun = s.sunView, sig = signals(fx, now.clock, now.w, sw.sun > 0 ? sun : null), set = (n, ...v) => gl['uniform' + v.length + 'f'](u[n], ...v);
+      // the under glow pools straight down, or towards the sun as far as the flare respects it (as Atmosphere's does)
+      let ux = sun[0] * sw.sun, uy = sw.sun - 1 + sun[1] * sw.sun;
+      const ul = Math.hypot(ux, uy);
+      if (ul < 0.05) { ux = 0; uy = -1; } else { ux /= ul; uy /= ul; }
+      gl.useProgram(prog);
+      set('uRect', (x0 + x1) / s.W - 1, (y0 + y1) / s.H - 1, (x1 - x0) / s.W, (y1 - y0) / s.H);
+      set('uCenter', s.cx, s.cy); set('uRadius', s.R);
+      set('uCol', ...ctx.color('flare')); set('uColIn', ...ctx.color('flareInner'));
+      set('uLook', f.intensity * sw.on, f.thickness, 9 - 7.8 * f.softness, sw.grad);
+      set('uUnder', ux, uy, sw.under); set('uSun', sun[0], sun[1], sun[2], sw.sun);
+      set('uSig', sig.gain, sig.reach, sig.k, sig.detail);
+      set('uMot', sig.motion, now.clock % 3600, f.seed, now.shape);   // the shader's clock stays small, so its noise stays fine
+      set('uFlow', sig.wind[0], sig.wind[1], f.strength, sig.calm);
+      set('uRing', ...[0, 1, 2, 3].map(i => (i < sig.rings.length ? sig.rings[i] : -1)));
+      const ev = new Float32Array(24);
+      sig.events.forEach((e, i) => ev.set([e.angle, e.kind ? -e.width : e.width, e.age, e.size * sig.w], i * 4));
+      gl.uniform4fv(u.uEv, ev);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    },
+    restore() { prog = null; failed = false; },                      // the program went with the old context
+    // The engine cannot delete a module's program, and a canvas the page lent keeps its context.
+    destroy() { if (prog && !gl.isContextLost()) gl.deleteProgram(prog); prog = null; }
+  };
+}
+
+G.flare = { MOTIONS: MOTIONS, util: { signals: signals, events: events, extent: extent, ramp: ramp, step: step } };
+G.use({ name: 'flare', init: init });
+})(typeof window !== 'undefined' ? window : typeof globalThis !== 'undefined' ? globalThis : this);
+</script>
+
 <script id="globe-lib">
 /* The designer's pure logic: no DOM at load time, so it can be tested outside a browser. Never part of an export. */
 (function (root) {
@@ -4607,7 +4958,7 @@ const INTROS = [['fade', 'Fade in'], ['zoomIn', 'Zoom in'], ['zoomOut', 'Zoom ou
   ['slideTop', 'Slide in top'], ['slideBottom', 'Slide in bottom'], ['rise', 'Rise'], ['spinUp', 'Spin up'], ['drawOn', 'Draw on'], ['sunrise', 'Sunrise sweep'],
   ['flyTo', 'Fly to'], ['arcBurst', 'Arc burst']].concat(DRAW_STYLES.map(s => [drawIntroId(s[0]), 'Draw: ' + s[1]])).map(i => ({ id: i[0], name: i[1] }));
 const KEYFRAME_NAMES = { zoom: 'Zoom', position: 'Position', rotation: 'Rotation', flyTo: 'Fly to', rotationSpeed: 'Rotation speed', opacity: 'Opacity', light: 'Light',
-  atmosphere: 'Atmosphere', landReveal: 'Land reveal', draw: 'Draw', landStyle: 'Land style', theme: 'Theme', arcs: 'Arcs', markers: 'Markers',
+  atmosphere: 'Atmosphere', flare: 'Flare', landReveal: 'Land reveal', draw: 'Draw', landStyle: 'Land style', theme: 'Theme', arcs: 'Arcs', markers: 'Markers',
   overlayBegin: 'Begin', overlayPause: 'Pause', overlayStop: 'Stop', overlayFadeIn: 'Fade in', overlayFadeOut: 'Fade out' };
 // The + Keyframe menu. Zoom is offered as Zoom in and Zoom out; both make a 'zoom' keyframe, because they drive the
 // same scale (one lane), so a zoom out eases from wherever a zoom in left the globe. factor: the end scale over the start.
@@ -4707,6 +5058,29 @@ function lanes(timeline, overlays) {
 function snapTime(t, free) { const n = free ? 100 : 10; return Math.min(600, Math.max(0, Math.round(t * n) / n)); }
 
 // root: the animated.globe folder (a FileSystemDirectoryHandle, or anything with the same methods).
+// The flare's two colors joined the themes after the other thirteen. A design, a saved theme or a theme keyframe from
+// before has thirteen colors, and these keep each of them reading as it did.
+const FLARE_COLORS = ['flare', 'flareInner'];
+const isFlare = k => FLARE_COLORS.indexOf(k) >= 0;
+// Whether two sets of colors are the same theme: every key equal, but a flare color only when both sides have one.
+function sameColors(a, b, keys) { return keys.every(k => (isFlare(k) && (a[k] === undefined || b[k] === undefined)) || a[k] === b[k]); }
+// The colors of a design. raw is the design as it was given (a link's partial object, an imported or template config,
+// or null) and colors its sanitized colors, where a flare color raw did not give is the default. Such a color comes
+// from the design's theme instead: the theme raw names, when the other colors match it, or with no name the first
+// theme they match. A design that names "custom", or a theme that is gone or does not match, keeps the default.
+// A color raw gave is never changed. themes: [{ id, colors }]. Returns a new object.
+function fillFlareColors(raw, colors, themes) {
+  const out = Object.assign({}, colors), given = isObj(raw) && isObj(raw.colors) ? raw.colors : {};
+  const missing = FLARE_COLORS.filter(k => typeof given[k] !== 'string');
+  if (!missing.length) return out;
+  const rest = Object.keys(colors).filter(k => !isFlare(k));
+  const fits = t => rest.every(k => t.colors[k] === colors[k]);
+  const name = isObj(raw) && typeof raw.theme === 'string' ? raw.theme : '';
+  const from = themes.filter(t => (!name || t.id === name) && fits(t));
+  for (const k of missing) { const t = from.find(x => typeof x.colors[k] === 'string'); if (t) out[k] = t.colors[k]; }
+  return out;
+}
+
 function templateStore(root) {
   const G = (typeof window !== 'undefined' ? window : globalThis).AnimatedGlobe;
   // No templates folder yet means none saved, but only if the chosen folder itself is still there: reading it throws when it was moved or deleted.
@@ -4724,8 +5098,12 @@ function templateStore(root) {
     if (!isObj(data)) throw new Error('isn\'t valid JSON');
     data = (await joinLogos(data, async n => { const lf = await fileOrNull(t, n); return lf ? lf.text() : null; })).data;
     const meta = isObj(data.meta) ? data.meta : {};
+    // A template saved before the flare has no flare colors, and its config keeps none: the designer gives it its theme's
+    // when it is applied (fillFlareColors), and a copy of it is the same file, not one with the defaults written in.
+    const config = G.sanitize(data);
+    for (const k of FLARE_COLORS) if (!(isObj(data.colors) && typeof data.colors[k] === 'string')) delete config.colors[k];
     return { slug: slug, name: typeof meta.name === 'string' && meta.name ? meta.name : slug, savedAt: typeof meta.savedAt === 'string' ? meta.savedAt : '',
-      config: G.sanitize(data), preview: await fileOrNull(t, slug + '.preview.png') };
+      config: config, preview: await fileOrNull(t, slug + '.preview.png') };
   }
   // Writes a template's files into its folder. Each file is replaced only once its new copy is written, so a failed
   // write leaves the old template whole. Then the template's own files the new one lacks (a stale preview) are removed;
@@ -4862,7 +5240,7 @@ function stripComments(src) {
   return lines.join('\n');
 }
 
-root.GlobeLib = { stripComments: stripComments, diffConfig: diffConfig, encodeLink: encodeLink, decodeLink: decodeLink, wrapperCss: wrapperCss, slugify: slugify, isDesignerFolder: isDesignerFolder, templateStore: templateStore, serverDir: serverDir,
+root.GlobeLib = { FLARE_COLORS: FLARE_COLORS, sameColors: sameColors, fillFlareColors: fillFlareColors, stripComments: stripComments, diffConfig: diffConfig, encodeLink: encodeLink, decodeLink: decodeLink, wrapperCss: wrapperCss, slugify: slugify, isDesignerFolder: isDesignerFolder, templateStore: templateStore, serverDir: serverDir,
   stripLogos: stripLogos, splitLogos: splitLogos, joinLogos: joinLogos, templateFiles: templateFiles,
   INTROS: INTROS, DRAW_STYLES: DRAW_STYLES, KEYFRAME_NAMES: KEYFRAME_NAMES, KEYFRAME_CHOICES: KEYFRAME_CHOICES, zoomStart: zoomStart, zoomDirection: zoomDirection, keyframeName: keyframeName, introKeyframes: introKeyframes, applyIntro: applyIntro, keyframesToDelete: keyframesToDelete, lanes: lanes, snapTime: snapTime };
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -4880,8 +5258,10 @@ const hasTimeline = c => c.timeline.enabled && c.timeline.keyframes.length > 0;
 // Optional engine modules: { id of their <script> / source file, uses(config) }. An export carries only the ones a
 // design uses.
 // The draw module follows the timeline module: it reads what the timeline says in the same frame.
+// The flare module comes last, and only with the flare on: a flare that is off draws nothing, whatever its motion.
 const MODULE_BLOCKS = Object.freeze([{ id: 'globe-overlays', uses: c => c.overlays.length > 0 }, { id: 'globe-timeline', uses: hasTimeline },
-  { id: 'globe-draw', uses: c => hasTimeline(c) && c.timeline.keyframes.some(k => k.type === 'draw') }]);
+  { id: 'globe-draw', uses: c => hasTimeline(c) && c.timeline.keyframes.some(k => k.type === 'draw') },
+  { id: 'globe-flare', uses: c => c.flare.enabled }]);
 // The engine file an export carries for design c. text: id -> that block's export text (comments already stripped).
 function engineSource(c, text) {
   return [text('globe-engine')].concat(MODULE_BLOCKS.filter(m => c && m.uses(c)).map(m => text(m.id))).join('\n');
@@ -4949,6 +5329,7 @@ function make(deps) {
     notes.push(fillsWindow(c)
       ? '- Size: the globe fills its container, so the container decides the size. The embed snippet uses ' + bt + GlobeLib.wrapperCss(c) + bt + '; use whatever size I ask for.'
       : '- Size: this design is ' + sizeWords(c) + ' (' + bt + GlobeLib.wrapperCss(c) + bt + '). ' + bt + 'create()' + bt + ' applies that size to the element it is given, so do not fight it with other CSS, and do not stretch it to the full window.');
+    if (c.flare.enabled) notes.push('- The Atmospheric Flare (' + bt + 'flare' + bt + ') glows outside the globe\'s edge only, and moves only while the globe animates. ' + bt + 'animated-globe.js' + bt + ' in this kit includes the flare code. Keep the file whole.');
     if (c.container.position === 'fixed') notes.push('- ' + bt + 'container.position' + bt + ' is ' + bt + 'fixed' + bt + ': the globe\'s center sits ' + c.container.x + ' px from the left and ' + c.container.y + ' px from the top of its container, and may be cropped by it on purpose.');
     if (c.globe.fit === 'cover') notes.push('- ' + bt + 'globe.fit' + bt + ' is ' + bt + 'cover' + bt + ': the globe is sized from the longer side of its container and is cropped by it on purpose. Keep the container the shape I ask for instead of forcing a square.');
     if (c.light.enabled && c.light.mode === 'time') notes.push('- The light is in time-of-day mode' + (c.light.animate ? ' with the day animation playing: a full day and night passes every ' + c.light.duration + ' seconds' + (c.light.loop ? ', on repeat' : ', once') + '. It plays whether or not ' + bt + 'globe.preview' + bt + ' is on.' : c.light.now ? ' and follows the real clock, so it will look different at different times of day.' : ', fixed at ' + c.light.date + ' ' + c.light.clock + ' (' + c.light.zone + ').'));
@@ -5169,26 +5550,27 @@ const ICON = {
 
 /* ---------- themes: each one sets every color ---------- */
 const COLOR_KEYS = Object.keys(DEF.colors);
-// background, ocean, dots, fill, outline, grid, markers, arcStart, arcEnd, glow, glowInner, light, cityLights
+// background, ocean, dots, fill, outline, grid, markers, arcStart, arcEnd, glow, glowInner, light, cityLights, flare, flareInner
 const theme = (id, name, list) => { const colors = {}; COLOR_KEYS.forEach((k, i) => { colors[k] = list[i]; }); return { id: id, name: name, colors: colors }; };
 const THEMES = [
-  theme('mono', 'Mono', ['#0A0A0A', '#000000', '#FFFFFF', '#333333', '#FFFFFF', '#616161', '#00E5FF', '#FFFFFF', '#00E5FF', '#8FB8FF', '#FFFFFF', '#FFF1DC', '#FFD9A0']),
-  theme('cyber', 'Cyber Cyan', ['#03090C', '#020608', '#5CF2FF', '#0C3A44', '#00E5FF', '#134A55', '#FF3D9A', '#00E5FF', '#FF3D9A', '#00D8FF', '#B8F8FF', '#D6FBFF', '#FFE08A']),
-  theme('sunset', 'Sunset', ['#140A12', '#1B0E1C', '#FFB38A', '#5A2440', '#FF8A5C', '#4A2A44', '#FFD166', '#FF5E7E', '#FFD166', '#FF7A59', '#FFD9A8', '#FFD2A6', '#FFE3A3']),
-  theme('aurora', 'Aurora', ['#050B10', '#04090D', '#7CFFCB', '#123B3A', '#5EEAD4', '#1D3B46', '#C084FC', '#5EEAD4', '#C084FC', '#34F5C5', '#A78BFA', '#E3FFF4', '#FFE29A']),
-  theme('blueprint', 'Blueprint', ['#0B2545', '#0D2B52', '#DCEBFF', '#1B4A86', '#FFFFFF', '#3E6CA8', '#FFD23F', '#FFFFFF', '#FFD23F', '#7FB2FF', '#FFFFFF', '#FFFFFF', '#FFE7A0']),
-  theme('ember', 'Ember', ['#0C0605', '#080403', '#FF9A5C', '#4A1A0E', '#FF6B35', '#3A1D14', '#FFE08A', '#FF4D2E', '#FFC857', '#FF5A1F', '#FFC98A', '#FFC08A', '#FFD27A']),
-  theme('ice', 'Ice', ['#E9F1F7', '#F6FAFD', '#4F7FA3', '#C6DAE9', '#2B5878', '#B1C9DC', '#0A84FF', '#2B5878', '#0A84FF', '#8CCBFF', '#FFFFFF', '#FFFFFF', '#FFB454']),
-  theme('paper', 'Paper', ['#F1EEE6', '#F8F6F0', '#15151A', '#DCD7CA', '#15151A', '#C2BCAD', '#1F4FD8', '#15151A', '#1F4FD8', '#B9B2A0', '#7C745F', '#FFFFFF', '#FFB347']),
-  theme('orbit', 'Orbit', ['#07060F', '#0A0918', '#C9C2FF', '#2A2560', '#8E7CFF', '#2B2850', '#FFC65C', '#8E7CFF', '#FFC65C', '#7A6BFF', '#D6CFFF', '#F1EEFF', '#FFD58A']),
-  theme('noir', 'Noir Gold', ['#0B0A08', '#070605', '#E8D5A8', '#3A2F1A', '#D4AF6A', '#3B3427', '#FFFFFF', '#D4AF6A', '#FFFFFF', '#D4AF6A', '#FFF0CC', '#FFE9C2', '#FFD890'])
+  theme('mono', 'Mono', ['#0A0A0A', '#000000', '#FFFFFF', '#333333', '#FFFFFF', '#616161', '#00E5FF', '#FFFFFF', '#00E5FF', '#8FB8FF', '#FFFFFF', '#FFF1DC', '#FFD9A0', '#FFB45C', '#FFF1D6']),
+  theme('cyber', 'Cyber Cyan', ['#03090C', '#020608', '#5CF2FF', '#0C3A44', '#00E5FF', '#134A55', '#FF3D9A', '#00E5FF', '#FF3D9A', '#00D8FF', '#B8F8FF', '#D6FBFF', '#FFE08A', '#00E5FF', '#D6FBFF']),
+  theme('sunset', 'Sunset', ['#140A12', '#1B0E1C', '#FFB38A', '#5A2440', '#FF8A5C', '#4A2A44', '#FFD166', '#FF5E7E', '#FFD166', '#FF7A59', '#FFD9A8', '#FFD2A6', '#FFE3A3', '#FF8A5C', '#FFE3A3']),
+  theme('aurora', 'Aurora', ['#050B10', '#04090D', '#7CFFCB', '#123B3A', '#5EEAD4', '#1D3B46', '#C084FC', '#5EEAD4', '#C084FC', '#34F5C5', '#A78BFA', '#E3FFF4', '#FFE29A', '#34F5C5', '#C084FC']),
+  theme('blueprint', 'Blueprint', ['#0B2545', '#0D2B52', '#DCEBFF', '#1B4A86', '#FFFFFF', '#3E6CA8', '#FFD23F', '#FFFFFF', '#FFD23F', '#7FB2FF', '#FFFFFF', '#FFFFFF', '#FFE7A0', '#7FB2FF', '#FFFFFF']),
+  theme('ember', 'Ember', ['#0C0605', '#080403', '#FF9A5C', '#4A1A0E', '#FF6B35', '#3A1D14', '#FFE08A', '#FF4D2E', '#FFC857', '#FF5A1F', '#FFC98A', '#FFC08A', '#FFD27A', '#FF5A1F', '#FFD27A']),
+  theme('ice', 'Ice', ['#E9F1F7', '#F6FAFD', '#4F7FA3', '#C6DAE9', '#2B5878', '#B1C9DC', '#0A84FF', '#2B5878', '#0A84FF', '#8CCBFF', '#FFFFFF', '#FFFFFF', '#FFB454', '#8CCBFF', '#0A84FF']),
+  theme('paper', 'Paper', ['#F1EEE6', '#F8F6F0', '#15151A', '#DCD7CA', '#15151A', '#C2BCAD', '#1F4FD8', '#15151A', '#1F4FD8', '#B9B2A0', '#7C745F', '#FFFFFF', '#FFB347', '#FFB347', '#D9601A']),
+  theme('orbit', 'Orbit', ['#07060F', '#0A0918', '#C9C2FF', '#2A2560', '#8E7CFF', '#2B2850', '#FFC65C', '#8E7CFF', '#FFC65C', '#7A6BFF', '#D6CFFF', '#F1EEFF', '#FFD58A', '#8E7CFF', '#FFD58A']),
+  theme('noir', 'Noir Gold', ['#0B0A08', '#070605', '#E8D5A8', '#3A2F1A', '#D4AF6A', '#3B3427', '#FFFFFF', '#D4AF6A', '#FFFFFF', '#D4AF6A', '#FFF0CC', '#FFE9C2', '#FFD890', '#D4AF6A', '#FFF0CC'])
 ];
 const userThemes = [];                                             // "Save theme" keeps them here until the page closes
 const allThemes = () => THEMES.concat(userThemes);
 const findTheme = id => allThemes().find(t => t.id === id) || null;
 // a name already on the list, in any letter case, is taken, so no two themes read the same
 const themeTaken = id => { const low = String(id).toLowerCase(); return low === 'custom' || allThemes().some(t => t.id.toLowerCase() === low || t.name.toLowerCase() === low); };
-const sameColors = (a, b) => COLOR_KEYS.every(k => a[k] === b[k]);
+// The flare's two colors are theme colors, but a theme saved before them has neither: it matches on the colors it has.
+const sameColors = (a, b) => GlobeLib.sameColors(a, b, COLOR_KEYS);
 // The id of the theme these colors belong to, or 'custom' once any color has been edited.
 function themeFor(colors, preferred) {
   const p = preferred ? findTheme(preferred) : null;
@@ -5197,6 +5579,13 @@ function themeFor(colors, preferred) {
   return t ? t.id : 'custom';
 }
 const themeName = id => { const t = findTheme(id); return t ? t.name : 'Custom'; };
+// A design as it was given (a link, an import, a template), made whole. sanitize fills each gap with its default; a
+// flare color the design left out comes from its theme instead, so a design saved before the flare keeps its theme.
+function designOf(raw, notes) {
+  const c = G.sanitize(raw, notes);
+  c.colors = GlobeLib.fillFlareColors(raw, c.colors, allThemes());
+  return c;
+}
 
 const STYLES = [
   ['dots', 'Dots'], ['outline', 'Outline'], ['solid', 'Solid'],
@@ -5253,7 +5642,7 @@ function styleIcon(id) {
 /* ---------- state ---------- */
 const stage = $('stage'), panel = $('panel'), panelBody = $('panel-body'), toasts = $('toasts');
 const mqSmall = matchMedia('(max-width: 760px)'), mqStill = matchMedia('(prefers-reduced-motion: reduce)');
-let cfg = G.sanitize(readLink() || {});
+let cfg = designOf(readLink() || {});
 cfg.theme = themeFor(cfg.colors, cfg.theme);
 let globe = null, forceMotion = false, saveTimer = 0, statsTimer = 0;
 const binds = [];                                                  // every row: { el, when(cfg), sync() }
@@ -5291,7 +5680,7 @@ function apply(patch, o) {
 // Swaps in a whole config (reset, import, undo).
 function replaceConfig(next, o) {
   tlSel = null;                                                    // a keyframe of the design that is leaving
-  cfg = G.sanitize(next);
+  cfg = designOf(next);
   cfg.theme = themeFor(cfg.colors, cfg.theme);
   globe.update(cfg, Object.assign({ replace: true }, o));
   refresh();
@@ -5399,6 +5788,13 @@ function colorRow(parent, def) {
     }
   });
 }
+// A choice with more names than fit across the control column: a menu. def.menu: [[value, text], ...].
+function menuRow(parent, def) {
+  const get = def.get || (() => read(def.k)), put = def.put || (v => setValue(def.k, v));
+  const sel = h('select', { class: 'field', 'aria-label': def.aria || def.label }, def.menu.map(o => h('option', { value: o[0], text: o[1] })));
+  on(sel, 'change', () => put(sel.value));
+  return mount(parent, def, sel, { value: get, reset: put, sync(v) { if (sel.value !== v) sel.value = v; } });
+}
 function buttonRow(parent, def) {
   const btn = on(h('button', { class: 'btn', type: 'button', text: def.text, title: def.tip }), 'click', def.run);
   return mount(parent, def, btn, { value: () => 0, sync() {} });
@@ -5410,6 +5806,7 @@ function rows(parent, defs) {
     else if (d.note) block(parent, h('p', { class: 'note', text: d.note }), d.when);
     else if (d.run) buttonRow(parent, d);
     else if (d.seg) segRow(parent, d);
+    else if (d.menu) menuRow(parent, d);
     else if (d.k.slice(0, 7) === 'colors.') colorRow(parent, d);
     else rangeRow(parent, d);
   }
@@ -6047,6 +6444,41 @@ function buildPanel() {
     { note: 'Respect sun shows once the sun is on, under Light.', when: c => c.atmosphere.enabled && c.atmosphere.respectSun && !c.light.enabled }
   ]);
 
+  // The flare: a glow outside the globe's edge with a motion of its own. Rows show only for the motion they belong to;
+  // the one slider that every motion reads differently (flare.detail) is five rows, each under its motion's name for it.
+  const flare = c => c.flare.enabled, moves = c => c.flare.enabled && c.flare.motion !== 'none';
+  const motion = (...names) => c => c.flare.enabled && names.indexOf(c.flare.motion) >= 0;
+  const sunWind = c => c.flare.respectSun && c.light.enabled;       // the sun sets the wind's direction
+  const MOTIONS = [['none', 'Still'], ['flicker', 'Flicker'], ['breathe', 'Breathe'], ['solar', 'Solar flare'], ['aurora', 'Aurora'], ['wind', 'Solar wind'], ['pulse', 'Pulse rings']];
+  const detail = (name, label, tip) => ({ k: 'flare.detail', label: label, aria: 'Flare ' + label.toLowerCase(), when: motion(name), tip: tip });
+  section('Atmospheric Flare', c => [c.flare.enabled ? MOTIONS.find(m => m[0] === c.flare.motion)[1] : 'Off', c.flare.enabled], [
+    { k: 'flare.enabled', label: 'Flare', seg: onOff, tip: 'A glow that stops at the globe\'s edge and never shades inside it.' },
+    { note: 'Atmosphere also shades inside the globe\'s edge. For a clean center with this ocean, switch Atmosphere off.', when: c => c.flare.enabled && c.atmosphere.enabled && c.ocean.mode !== 'solid' },
+    { k: 'colors.flare', label: 'Flare color', when: flare },
+    { k: 'flare.gradient', label: 'Gradient', aria: 'Flare gradient', seg: onOff, when: flare, tip: 'Fades from an inner color at the rim to the flare color further out.' },
+    { k: 'colors.flareInner', label: 'Inner color', aria: 'Flare inner color', sub: true, when: c => c.flare.enabled && (c.flare.gradient || c.flare.motion === 'aurora') },
+    { k: 'flare.intensity', label: 'Intensity', aria: 'Flare intensity', when: flare },
+    { k: 'flare.thickness', label: 'Thickness', aria: 'Flare thickness', when: flare },
+    { k: 'flare.softness', label: 'Softness', aria: 'Flare softness', when: flare, tip: 'How gently the glow fades into the background.' },
+    { k: 'flare.underGlow', label: 'Under glow', aria: 'Flare under glow', seg: onOff, when: flare, tip: 'A pool of light beneath the globe, cut off at its edge.' },
+    { k: 'flare.respectSun', label: 'Respect sun', aria: 'Flare respect sun', seg: onOff, when: flare, tip: 'Brightens the glow on the day side and dims it on the night side.' },
+    { note: 'Respect sun shows once the sun is on, under Light.', when: c => c.flare.enabled && c.flare.respectSun && !c.light.enabled },
+    { k: 'flare.motion', label: 'Motion', aria: 'Flare motion', menu: MOTIONS, when: flare, tip: 'How the flare moves.' },
+    { k: 'flare.strength', label: 'Strength', aria: 'Flare strength', when: moves, tip: 'How much happens. At 0 the flare holds still.' },
+    { k: 'flare.speed', label: 'Speed', aria: 'Flare speed', when: moves },
+    detail('flicker', 'Unevenness', 'At 0 the whole ring flickers as one flame. At 1 each stretch of the ring flickers by itself.'),
+    detail('solar', 'Rays', 'How far the long streamers stand out from the corona.'),
+    detail('aurora', 'Curtains', 'How many curtains, and how fine.'),
+    detail('wind', 'Streaks', 'How strongly the tail is streaked.'),
+    detail('pulse', 'Rings', 'How many rings are in flight at once: 1 to 4.'),
+    { k: 'flare.eruptions', label: 'Eruptions', when: motion('solar'), tip: 'How often one starts: never at 0, about one a second at 1.' },
+    { k: 'flare.eruptionSize', label: 'Eruption size', when: motion('solar'), tip: 'How far the largest reach beyond the edge.' },
+    { k: 'flare.angle', label: 'Direction', aria: 'Wind direction', when: c => motion('wind')(c) && !sunWind(c), tip: 'Where the wind blows to, in degrees: 0 is up, 90 to the right.' },
+    { note: 'The wind blows away from the sun.', when: c => motion('wind')(c) && sunWind(c) },
+    { label: 'Pattern', text: 'Shuffle', when: motion('solar', 'aurora', 'wind'), run: () => setValue('flare.seed', 1 + Math.floor(Math.random() * 9998)) },
+    { note: 'The flare moves while Preview is on, or while the pointer is over the globe.', when: c => moves(c) && !c.globe.preview }
+  ]);
+
   section('Colors', c => [themeName(c.theme), true], [
     { custom: themesRow },
     { custom: saveThemeRow },
@@ -6062,6 +6494,8 @@ function buildPanel() {
       { k: 'colors.arcEnd', label: 'Arc end' },
       { k: 'colors.glow', label: 'Glow' },
       { k: 'colors.glowInner', label: 'Glow inner' },
+      { k: 'colors.flare', label: 'Flare' },
+      { k: 'colors.flareInner', label: 'Flare inner' },
       { k: 'colors.light', label: 'Sun light' },
       { k: 'colors.cityLights', label: 'City lights' }
     ] }
@@ -6372,7 +6806,8 @@ async function listTemplates() {
   if (bad && bad !== tpl.reported) toast(res.errors.length + (res.errors.length === 1 ? ' template couldn\'t' : ' templates couldn\'t') + ' be read: ' + bad + '.');
   tpl.reported = bad;
 }
-// Themes saved into the folder come back on the next visit. Colors that are missing or not hex fall back to the defaults.
+// Themes saved into the folder come back on the next visit. Colors that are missing or not hex fall back to the defaults,
+// except the flare's two: a theme saved before them stays without, and applying it leaves the flare's colors alone.
 async function loadThemes() {
   let list = [];
   try { list = await store().readThemes(); } catch (e) { return; }
@@ -6381,7 +6816,7 @@ async function loadThemes() {
     const id = t.id.trim().slice(0, 24), name = t.name.trim().slice(0, 24) || id;
     if (!id || themeTaken(id) || themeTaken(name)) continue;
     const colors = {};
-    COLOR_KEYS.forEach(k => { colors[k] = normHex(t.colors[k]) || DEF.colors[k]; });
+    COLOR_KEYS.forEach(k => { const v = normHex(t.colors[k]); if (v) colors[k] = v; else if (GlobeLib.FLARE_COLORS.indexOf(k) < 0) colors[k] = DEF.colors[k]; });
     userThemes.push({ id: id, name: name, colors: colors });
     added++;
   }
@@ -6448,7 +6883,7 @@ async function openTemplateFiles(files) {
   if (data === null || typeof data !== 'object' || Array.isArray(data)) { toast('Couldn\'t open ' + f.name + ': it isn\'t valid JSON.'); return; }
   const name = data.meta && typeof data.meta.name === 'string' && data.meta.name ? data.meta.name : f.name.replace(/(\.config)?\.json$/i, '');
   const joined = await GlobeLib.joinLogos(data, async n => { const lf = files.find(x => x.name === n); return lf ? lf.text() : null; });
-  applyTemplate(name, G.sanitize(joined.data), false);
+  applyTemplate(name, designOf(joined.data), false);
   const miss = joined.missing;
   if (miss.length === 1) toast(miss[0] + ' wasn\'t among the files, so that logo is missing.');
   else if (miss.length) toast(miss.slice(0, -1).join(', ') + ' and ' + miss[miss.length - 1] + ' weren\'t among the files, so those logos are missing.');
@@ -6655,6 +7090,7 @@ function kfNumbers(type) {
     case 'light': return cfg.light.mode === 'time' ? [['timeOfDay', 'Time of day', 'light.clock', 'add', [-24, 48, 0.25], [0, 24, 0.25]]]
       : [['azimuth', 'Azimuth', 'light.azimuth', 'add', [-360, 720, 1], [0, 360, 1]], ['elevation', 'Elevation', 'light.elevation', 'add', [-90, 90, 1]]];
     case 'atmosphere': return [['intensity', 'Intensity', 'atmosphere.intensity', 'mul', [0, 4, 0.01], [0, 2, 0.01]]];
+    case 'flare': return [['intensity', 'Intensity', 'flare.intensity', 'mul', [0, 4, 0.01], [0, 2, 0.01]]];
     case 'landReveal': case 'draw': return [['amount', 'Amount', '', 'mul', [0, 1, 0.01]]];
     default: return [];
   }
@@ -6986,7 +7422,15 @@ function renderKfCard() {
       else if (type === 'landStyle') choose('Style', [['design', 'As designed']].concat(STYLES), () => raw('style'), v => setEnd(end, 'style', v), { aria: said('Style'), sub: sub, when: when });
       else if (type === 'theme') {
         const all = () => { const out = {}; for (const c of COLOR_KEYS) out[c] = 'design'; return out; };
-        const now = () => { const c = raw('colors'); if (c === 'design' || COLOR_KEYS.every(x => !(x in c) || c[x] === 'design')) return 'design'; return themeFor(Object.assign({}, cfg.colors, c)); };
+        // The theme this keyframe turns the design into. A keyframe made before the flare carries neither flare color, and
+        // is matched without them, so its card still names its theme.
+        const now = () => {
+          const c = raw('colors');
+          if (c === 'design' || COLOR_KEYS.every(x => !(x in c) || c[x] === 'design')) return 'design';
+          const to = Object.assign({}, cfg.colors, c);
+          for (const k of GlobeLib.FLARE_COLORS) if (!(k in c) || c[k] === 'design') delete to[k];
+          return themeFor(to);
+        };
         choose('Theme', [['design', 'As designed']].concat(allThemes().map(x => [x.id, x.name]), [['custom', 'Custom colors']]), now,
           v => { const th = findTheme(v); if (v === 'design') setEnd(end, 'colors', all()); else if (th) setEnd(end, 'colors', clone(th.colors)); }, { aria: said('Theme'), sub: sub, when: when });
       }
@@ -7161,7 +7605,7 @@ function importNow() {
   try { data = JSON.parse(text); } catch (e) { say('is-error', 'That is not valid JSON: ' + e.message); return; }
   if (data === null || typeof data !== 'object' || Array.isArray(data)) { say('is-error', 'A config is an object in curly braces, like the one "Copy config JSON" gives you.'); return; }
   const notes = [], before = globe.getConfig();
-  replaceConfig(G.sanitize(data, notes), { transition: 400 });
+  replaceConfig(designOf(data, notes), { transition: 400 });
   if (notes.length) { say('is-ok', 'Imported, with ' + notes.length + (notes.length === 1 ? ' change: ' : ' changes: ') + notes.slice(0, 6).join(' ') + (notes.length > 6 ? ' And ' + (notes.length - 6) + ' more.' : '')); return; }
   $('dlg-import').close();
   toast('Config imported.', { action: ['Undo', () => replaceConfig(before, { transition: 400 })] });

@@ -17,7 +17,7 @@ test('the engine file carries exactly the modules a design uses', () => {
   assert.ok(engineSource(ov).includes("name: 'overlays'"));
   assert.ok(engineSource(tl).length > engineSource(plain).length);
   assert.equal(engineSource(G.sanitize({ timeline: { enabled: true } })), engineSource(plain));   // no keyframes: no module
-  assert.deepEqual([...GlobeKit.MODULE_BLOCKS.map(m => m.id)], ['globe-overlays', 'globe-timeline', 'globe-draw']);
+  assert.deepEqual([...GlobeKit.MODULE_BLOCKS.map(m => m.id)], ['globe-overlays', 'globe-timeline', 'globe-draw', 'globe-flare']);
   assert.ok(strip(engineSource(plain)).length > 0);
 });
 test('the draw module is exported only for a design that draws', () => {
@@ -29,6 +29,17 @@ test('the draw module is exported only for a design that draws', () => {
   assert.ok(engineSource(yes).indexOf("name: 'timeline'") < engineSource(yes).indexOf("name: 'draw'"), 'the timeline comes first');
   assert.ok(engineSource(yes).includes('uDrawM') && !/\/\/ segments past the drawn part/.test(engineSource(yes)), 'the shader patch is carried, its code comments are not');
 });
+test('the flare module is exported only for a design with the flare on', () => {
+  const on = G.sanitize({ flare: { enabled: true } }), has = c => engineSource(c).includes("name: 'flare'");
+  assert.deepEqual([has(on), has(G.sanitize({})), has(G.sanitize({ flare: { motion: 'solar' } }))], [true, false, false]);
+  const both = G.sanitize({ flare: { enabled: true }, timeline: { enabled: true, keyframes: [{ type: 'draw', dur: 2, from: { amount: 0, style: 'line' }, to: { amount: 'design', style: 'line' } }] } });
+  assert.ok(engineSource(both).indexOf("name: 'draw'") < engineSource(both).indexOf("name: 'flare'"), 'after the draw module');
+  assert.ok(K.promptText(on, '50m').includes('Atmospheric Flare') && !K.promptText(G.sanitize({}), '50m').includes('Atmospheric Flare'));
+  const core = engineSource(G.sanitize({})), mod = engineSource(on).slice(core.length);
+  assert.ok(engineSource(on).startsWith(core) && !core.includes('uMot'), 'the module follows the engine, which has none of it');
+  assert.ok(mod.includes('uMot') && mod.includes('uEv[6]') && !mod.includes('// '), 'the shader is carried, its code comments are not');
+  assert.equal(engineSource(G.sanitize({ flare: { enabled: false, motion: 'solar', strength: 1 } })), engineSource(G.sanitize({})), 'a flare that is off costs an export nothing');
+});
 test('install-react writes the component folder and keeps a changed component', () => {
   const dir = mkdtempSync(join(tmpdir(), 'globe-react-'));
   try {
@@ -39,6 +50,12 @@ test('install-react writes the component folder and keeps a changed component', 
     const first = run();
     assert.deepEqual(readdirSync(out).sort(), ['AnimatedGlobe.tsx', 'animated-globe.d.ts', 'animated-globe.js', 'globe.config.json', 'index.ts']);
     assert.equal(first.modules.overlays, true); assert.equal(first.modules.draw, false);
+    assert.equal(first.modules.flare, false);
+    writeFileSync(cfg, JSON.stringify({ land: { style: 'hex' }, overlays: [{ text: 'Hi' }], flare: { enabled: true, motion: 'solar' } }));
+    const lit = run();
+    assert.equal(lit.modules.flare, true);
+    assert.ok(readFileSync(join(out, 'animated-globe.js'), 'utf8').includes("name: 'flare'"), 'the installed engine carries the flare module');
+    assert.equal(JSON.parse(readFileSync(join(out, 'globe.config.json'), 'utf8')).flare.motion, 'solar');
     assert.equal(JSON.parse(readFileSync(join(out, 'globe.config.json'), 'utf8')).land.style, 'hex');
     assert.ok(readFileSync(join(out, 'animated-globe.js'), 'utf8').startsWith('/* eslint-disable */\n// @ts-nocheck\n/*! Animated Globe'));
     writeFileSync(join(out, 'AnimatedGlobe.tsx'), '// mine');

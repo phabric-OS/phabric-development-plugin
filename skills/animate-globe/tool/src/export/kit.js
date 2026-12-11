@@ -9,8 +9,10 @@ const hasTimeline = c => c.timeline.enabled && c.timeline.keyframes.length > 0;
 // Optional engine modules: { id of their <script> / source file, uses(config) }. An export carries only the ones a
 // design uses.
 // The draw module follows the timeline module: it reads what the timeline says in the same frame.
+// The flare module comes last, and only with the flare on: a flare that is off draws nothing, whatever its motion.
 const MODULE_BLOCKS = Object.freeze([{ id: 'globe-overlays', uses: c => c.overlays.length > 0 }, { id: 'globe-timeline', uses: hasTimeline },
-  { id: 'globe-draw', uses: c => hasTimeline(c) && c.timeline.keyframes.some(k => k.type === 'draw') }]);
+  { id: 'globe-draw', uses: c => hasTimeline(c) && c.timeline.keyframes.some(k => k.type === 'draw') },
+  { id: 'globe-flare', uses: c => c.flare.enabled }]);
 // The engine file an export carries for design c. text: id -> that block's export text (comments already stripped).
 function engineSource(c, text) {
   return [text('globe-engine')].concat(MODULE_BLOCKS.filter(m => c && m.uses(c)).map(m => text(m.id))).join('\n');
@@ -78,6 +80,7 @@ function make(deps) {
     notes.push(fillsWindow(c)
       ? '- Size: the globe fills its container, so the container decides the size. The embed snippet uses ' + bt + GlobeLib.wrapperCss(c) + bt + '; use whatever size I ask for.'
       : '- Size: this design is ' + sizeWords(c) + ' (' + bt + GlobeLib.wrapperCss(c) + bt + '). ' + bt + 'create()' + bt + ' applies that size to the element it is given, so do not fight it with other CSS, and do not stretch it to the full window.');
+    if (c.flare.enabled) notes.push('- The Atmospheric Flare (' + bt + 'flare' + bt + ') glows outside the globe\'s edge only, and moves only while the globe animates. ' + bt + 'animated-globe.js' + bt + ' in this kit includes the flare code. Keep the file whole.');
     if (c.container.position === 'fixed') notes.push('- ' + bt + 'container.position' + bt + ' is ' + bt + 'fixed' + bt + ': the globe\'s center sits ' + c.container.x + ' px from the left and ' + c.container.y + ' px from the top of its container, and may be cropped by it on purpose.');
     if (c.globe.fit === 'cover') notes.push('- ' + bt + 'globe.fit' + bt + ' is ' + bt + 'cover' + bt + ': the globe is sized from the longer side of its container and is cropped by it on purpose. Keep the container the shape I ask for instead of forcing a square.');
     if (c.light.enabled && c.light.mode === 'time') notes.push('- The light is in time-of-day mode' + (c.light.animate ? ' with the day animation playing: a full day and night passes every ' + c.light.duration + ' seconds' + (c.light.loop ? ', on repeat' : ', once') + '. It plays whether or not ' + bt + 'globe.preview' + bt + ' is on.' : c.light.now ? ' and follows the real clock, so it will look different at different times of day.' : ', fixed at ' + c.light.date + ' ' + c.light.clock + ' (' + c.light.zone + ').'));
