@@ -855,6 +855,152 @@ Object.assign(checks, {
   }
 });
 
+/* ---- the designer's section ---- */
+const $ = id => document.getElementById(id);
+const conf = () => D().config;
+const shown = el => !!el && !el.closest('[hidden]') && el.getClientRects().length > 0;
+const sections = () => [...document.querySelectorAll('#panel-body > details.sec')];
+const titleOf = sec => sec.querySelector('summary > span').textContent;
+const sectionOf = title => sections().find(x => titleOf(x) === title);
+const flareSec = () => sectionOf('Atmospheric Flare');
+const allRows = sec => [...sec.querySelectorAll('.row')];
+const labelOf = row => { const l = row.querySelector('.lbl'); return l ? l.textContent : row.textContent.trim(); };
+// What the flare's section shows, top to bottom: each row's label, or a note's text.
+const flareRows = () => allRows(flareSec()).filter(shown).map(labelOf);
+const flareRow = label => allRows(flareSec()).find(r => labelOf(r) === label);
+const put = async patch => { D().apply(patch); await frames(3); };
+// The designer back on its default design, with the flare's section and the timeline drawer open.
+async function fresh() {
+  $('btn-reset').click();
+  for (const t of document.querySelectorAll('#toasts .toast')) t.remove();
+  if (!shown($('tl'))) $('tl-toggle').click();
+  if ($('tl').classList.contains('is-collapsed')) $('tl-collapse').click();
+  await wait(450); await frames(2);
+  ok(!!flareSec(), 'the panel has no section "Atmospheric Flare"');
+  flareSec().open = true;
+  await frames(2);
+}
+const HEAD = ['Flare', 'Flare color', 'Gradient', 'Intensity', 'Thickness', 'Softness', 'Under glow', 'Respect sun', 'Motion'];
+const NOTE = {
+  air: 'Atmosphere also shades inside the globe\'s edge. For a clean center with this ocean, switch Atmosphere off.',
+  sun: 'Respect sun shows once the sun is on, under Light.',
+  wind: 'The wind blows away from the sun.',
+  preview: 'The flare moves while Preview is on, or while the pointer is over the globe.'
+};
+Object.assign(checks, {
+  async 'panel-section'() {
+    await fresh();
+    const names = sections().map(titleOf), chip = () => flareSec().querySelector('.sec-state');
+    eq(names[names.indexOf('Atmosphere') + 1], 'Atmospheric Flare', 'the section after Atmosphere');
+    eq([chip().textContent, chip().classList.contains('is-on')], ['Off', false], 'the chip with the flare off');
+    eq(flareRows(), ['Flare'], 'rows with the flare off');
+    await put({ flare: { enabled: true } });
+    eq([chip().textContent, chip().classList.contains('is-on')], ['Flicker', true], 'the chip with the flare on');
+    await put({ flare: { motion: 'solar' } });
+    eq(chip().textContent, 'Solar flare', 'the chip names the motion');
+    await put({ flare: { motion: 'none' } });
+    eq(chip().textContent, 'Still', 'the chip for the Still motion');
+  },
+  // Each motion shows its own rows and no others (spec 5.9). Preview is on and Respect sun off, so no note shows.
+  async 'panel-rows'() {
+    await fresh();
+    const tail = { none: [], flicker: ['Strength', 'Speed', 'Unevenness'], breathe: ['Strength', 'Speed'], solar: ['Strength', 'Speed', 'Rays', 'Eruptions', 'Eruption size', 'Pattern'],
+      aurora: ['Strength', 'Speed', 'Curtains', 'Pattern'], wind: ['Strength', 'Speed', 'Streaks', 'Direction', 'Pattern'], pulse: ['Strength', 'Speed', 'Rings'] };
+    await put({ globe: { preview: true }, flare: { enabled: true, respectSun: false } });
+    for (const motion of G().flare.MOTIONS) {
+      await put({ flare: { motion: motion } });
+      const head = motion === 'aurora' ? HEAD.slice(0, 3).concat(['Inner color'], HEAD.slice(3)) : HEAD;
+      eq(flareRows(), head.concat(tail[motion]), 'rows for ' + motion);
+    }
+    await put({ flare: { motion: 'none', gradient: true } });
+    eq(flareRows(), HEAD.slice(0, 3).concat(['Inner color'], HEAD.slice(3)), 'rows with the gradient on');
+    ok(flareRow('Inner color').classList.contains('is-sub'), 'Inner color should be a sub-row');
+    eq(allRows(flareSec()).filter(shown).filter(r => r.scrollWidth > r.clientWidth + 1).map(labelOf), [], 'rows wider than the panel');
+  },
+  async 'panel-notes'() {
+    await fresh();
+    const has = text => flareRows().includes(text);
+    await put({ globe: { preview: true }, flare: { enabled: true, respectSun: false, motion: 'none' }, atmosphere: { enabled: true }, ocean: { mode: 'clear' } });
+    ok(has(NOTE.air), 'flare and Atmosphere on, clear ocean: the note should show');
+    eq(flareRows()[1], NOTE.air, 'the note sits under the Flare row');
+    await put({ ocean: { mode: 'glass' } }); ok(has(NOTE.air), 'glass ocean: the note should show');
+    await put({ ocean: { mode: 'solid' } }); ok(!has(NOTE.air), 'solid ocean: no note');
+    await put({ ocean: { mode: 'clear' }, atmosphere: { enabled: false } }); ok(!has(NOTE.air), 'Atmosphere off: no note');
+    await put({ atmosphere: { enabled: true }, flare: { enabled: false } }); ok(!has(NOTE.air), 'flare off: no note');
+
+    await put({ atmosphere: { enabled: false }, flare: { enabled: true, motion: 'flicker' }, globe: { preview: false } });
+    eq(flareRows().pop(), NOTE.preview, 'a moving motion with Preview off: the note comes last');
+    await put({ globe: { preview: true } }); ok(!has(NOTE.preview), 'Preview on: no note');
+    await put({ globe: { preview: false }, flare: { motion: 'none' } }); ok(!has(NOTE.preview), 'Still: no note');
+
+    await put({ globe: { preview: true }, flare: { motion: 'wind', respectSun: true }, light: { enabled: false } });
+    ok(has(NOTE.sun) && has('Direction') && !has(NOTE.wind), 'sun off: Atmosphere\'s note under Respect sun, and a Direction row: ' + flareRows());
+    eq(flareRows()[flareRows().indexOf('Respect sun') + 1], NOTE.sun, 'the note sits under Respect sun');
+    await put({ light: { enabled: true } });
+    ok(!has(NOTE.sun) && !has('Direction') && has(NOTE.wind), 'sun on and respected: the wind note in place of Direction: ' + flareRows());
+    eq(flareRows()[flareRows().indexOf('Streaks') + 1], NOTE.wind, 'the wind note sits where Direction was');
+    await put({ flare: { respectSun: false } });
+    ok(has('Direction') && !has(NOTE.wind), 'Respect sun off: Direction again');
+    await put({ flare: { respectSun: true, motion: 'solar' } });
+    ok(!has('Direction') && !has(NOTE.wind), 'another motion: neither');
+  },
+  async 'panel-menu'() {
+    await fresh();
+    await put({ flare: { enabled: true } });
+    const row = flareRow('Motion'), sel = row.querySelector('select.field');
+    ok(!!sel, 'the Motion row should be a menu');
+    eq([...sel.options].map(o => o.value + ':' + o.textContent), ['none:Still', 'flicker:Flicker', 'breathe:Breathe', 'solar:Solar flare', 'aurora:Aurora', 'wind:Solar wind', 'pulse:Pulse rings'], 'the menu');
+    eq([sel.value, row.classList.contains('is-changed'), sel.getAttribute('aria-label')], ['flicker', false, 'Flare motion'], 'the menu at its default');
+    sel.value = 'solar'; sel.dispatchEvent(new Event('change', { bubbles: true })); await frames(3);
+    eq([conf().flare.motion, row.classList.contains('is-changed')], ['solar', true], 'after choosing Solar flare');
+    row.querySelector('button.reset').click(); await frames(3);
+    eq([conf().flare.motion, sel.value, row.classList.contains('is-changed')], ['flicker', 'flicker', false], 'after its reset button');
+    await put({ flare: { motion: 'aurora' } });
+    eq(sel.value, 'aurora', 'the menu follows the design');
+  },
+  async 'panel-shuffle'() {
+    await fresh();
+    await put({ flare: { enabled: true, motion: 'solar' } });
+    const btn = flareRow('Pattern').querySelector('button.btn'), seen = new Set([conf().flare.seed]);
+    eq(btn.textContent, 'Shuffle', 'the button');
+    for (let i = 0; i < 4; i++) { btn.click(); await frames(2); const v = conf().flare.seed; ok(Number.isInteger(v) && v >= 1 && v <= 9999, 'a seed out of range: ' + v); seen.add(v); }
+    ok(seen.size >= 3, 'Shuffle should change the seed: ' + [...seen]);
+    for (const motion of G().flare.MOTIONS) {
+      await put({ flare: { motion: motion } });
+      eq([motion, shown(flareRow('Pattern'))], [motion, ['solar', 'aurora', 'wind'].includes(motion)], 'Pattern row shown');
+    }
+  },
+  async 'panel-colors'() {
+    await fresh();
+    const sec = sectionOf('Colors');
+    sec.open = true; await frames(2);
+    const labels = allRows(sec.querySelector('details.more')).map(labelOf), i = labels.indexOf('Glow inner');
+    eq(labels.slice(i + 1, i + 3), ['Flare', 'Flare inner'], 'All colors after Glow inner');
+    const hex = allRows(sec.querySelector('details.more')).find(r => labelOf(r) === 'Flare').querySelector('input.hex');
+    eq(hex.value, conf().colors.flare, 'the Flare color shown');
+    hex.value = '#12AB34'; hex.dispatchEvent(new Event('input', { bubbles: true })); await frames(3);
+    eq(conf().colors.flare, '#12AB34', 'the Flare color after typing one');
+    await put({ flare: { enabled: true } });
+    eq(flareRow('Flare color').querySelector('input.hex').value, '#12AB34', 'the section\'s own color row follows');
+  },
+  // "+ Keyframe" offers Flare, and its card is Atmosphere's card: one Intensity row.
+  async 'keyframe-card'() {
+    await fresh();
+    const labels = async type => {
+      document.querySelector('#tl-add [data-type="' + type + '"]').click(); await frames(3);
+      return allRows($('kf-card')).filter(shown).map(labelOf);
+    };
+    const item = document.querySelector('#tl-add [data-type="flare"]');
+    ok(!!item, '"+ Keyframe" has no Flare');
+    eq(item.textContent, 'Flare', 'its name in the menu');
+    const air = await labels('atmosphere'), flare = await labels('flare');
+    eq(conf().timeline.keyframes.map(k => k.type), ['atmosphere', 'flare'], 'the keyframes added');
+    eq($('kf-title').textContent, 'Keyframe · Flare', 'the card\'s title');
+    eq(flare, air, 'the Flare card\'s rows against the Atmosphere card\'s');
+    eq(flare.filter(l => l === 'Intensity').length >= 1, true, 'an Intensity row');
+  }
+});
+
 export async function run(names) {
   const out = { pass: 0, fail: [] };
   for (const name of names || Object.keys(checks)) {
