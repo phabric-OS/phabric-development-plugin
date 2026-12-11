@@ -94,3 +94,35 @@ test('ramp: towards the target, never past it', () => {
   near(U.ramp(0, 1, 0.1, 0.5), 0.2); near(U.ramp(0.95, 1, 0.1, 0.5), 1); near(U.ramp(0.3, 0, 0.1, 0.25), 0); assert.equal(U.ramp(0.3, 1, 0.016, 0), 1);
 });
 test('the module registers itself', () => assert.ok(G.modules().includes('flare')));
+test('step: moves only while asked to, and rests on the still pose', () => {
+  let s = { clock: 0, w: 0, shape: 1, shown: 'flicker' };
+  for (let i = 0; i < 60; i++) s = U.step(s, fl({ speed: 2 }), true, false, 1 / 60);
+  near(s.clock, 2); assert.equal(s.w, 1);
+  for (let i = 0; i < 60; i++) s = U.step(s, fl({ speed: 2 }), false, false, 1 / 60);
+  near(s.clock, 2, 'the clock stops'); assert.equal(s.w, 0);
+  assert.deepEqual(plain(U.step(s, fl({ motion: 'solar' }), true, true, 1 / 60)), { clock: 0, w: 0, shape: 1, shown: 'solar' }, 'reduced motion: the still pose, at once');
+});
+test('step: a change of motion fades out, switches, fades in, and survives being flipped mid-fade', () => {
+  let s = { clock: 5, w: 1, shape: 1, shown: 'flicker' }, seq = [];
+  const want = i => (i < 6 ? 'solar' : i < 9 ? 'aurora' : i < 11 ? 'flicker' : 'pulse');   // flipped faster than the 0.25 s fade
+  for (let i = 0; i < 90; i++) {
+    const was = s;
+    s = U.step(s, fl({ motion: want(i) }), true, false, 1 / 60); seq.push(s.shown);
+    for (const v of [s.w, s.shape]) assert.ok(v >= 0 && v <= 1 && isFinite(v));
+    if (s.shown !== was.shown) assert.ok(s.shape <= 0.1 && s.w <= 0.1, 'a switch happens only once the flare has faded to its base glow');
+  }
+  assert.deepEqual([s.shown, s.w, s.shape], ['pulse', 1, 1]);
+  assert.deepEqual([...new Set(seq)], ['flicker', 'pulse'], 'motions asked for and withdrawn mid-fade are never shown');
+});
+test('flicker reads as a candle, not a strobe: no frame jumps, and it gutters only now and then', () => {
+  const f = fl({ strength: 1 });
+  let worst = 0, low = 0, n = 0;
+  for (let t = 0; t < 240; t += 1 / 60) {
+    const a = U.signals(f, t, 1, null).gain;
+    worst = Math.max(worst, Math.abs(a - U.signals(f, t + 1 / 60, 1, null).gain));
+    if (a < 0.75) low++;
+    n++;
+  }
+  assert.ok(worst <= 0.12, 'largest step between two frames at full strength: ' + worst);
+  assert.ok(low / n > 0.01 && low / n < 0.2, 'the share of the time it is guttering: ' + (low / n));
+});
