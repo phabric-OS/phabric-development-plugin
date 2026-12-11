@@ -394,6 +394,13 @@ test('the stripped timeline block runs on the stripped engine and carries no com
   assert.ok(Math.abs(H.timeline.util.stateAt(d.timeline, d, 0).values['globe.scale'] - 0.24) < 1e-9);
   assert.ok(out.length < 18000, 'stripped timeline module is ' + out.length + ' chars');
 });
+test('the stripped flare module runs on the stripped engine and fits its size cap', () => {
+  const out = L.stripComments(blockText('globe-flare'));
+  const H = loadSource(L.stripComments(blockText('globe-engine')) + '\n' + out, 'AnimatedGlobe');
+  assert.ok(H.modules().includes('flare'));
+  assert.equal(H.flare.util.signals(H.sanitize({}).flare, 3, 0, null).gain, 1);
+  assert.ok(out.length <= 16000, 'stripped flare module is ' + out.length + ' chars');
+});
 test('the Config JSON export no longer claims to always hold the live view', () => {
   assert.equal(HTML.includes('plus where the globe is turned right now'), false);
 });
