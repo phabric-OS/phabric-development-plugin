@@ -5734,6 +5734,13 @@ function colorRow(parent, def) {
     }
   });
 }
+// A choice with more names than fit across the control column: a menu. def.menu: [[value, text], ...].
+function menuRow(parent, def) {
+  const get = def.get || (() => read(def.k)), put = def.put || (v => setValue(def.k, v));
+  const sel = h('select', { class: 'field', 'aria-label': def.aria || def.label }, def.menu.map(o => h('option', { value: o[0], text: o[1] })));
+  on(sel, 'change', () => put(sel.value));
+  return mount(parent, def, sel, { value: get, reset: put, sync(v) { if (sel.value !== v) sel.value = v; } });
+}
 function buttonRow(parent, def) {
   const btn = on(h('button', { class: 'btn', type: 'button', text: def.text, title: def.tip }), 'click', def.run);
   return mount(parent, def, btn, { value: () => 0, sync() {} });
@@ -5745,6 +5752,7 @@ function rows(parent, defs) {
     else if (d.note) block(parent, h('p', { class: 'note', text: d.note }), d.when);
     else if (d.run) buttonRow(parent, d);
     else if (d.seg) segRow(parent, d);
+    else if (d.menu) menuRow(parent, d);
     else if (d.k.slice(0, 7) === 'colors.') colorRow(parent, d);
     else rangeRow(parent, d);
   }
@@ -6382,6 +6390,41 @@ function buildPanel() {
     { note: 'Respect sun shows once the sun is on, under Light.', when: c => c.atmosphere.enabled && c.atmosphere.respectSun && !c.light.enabled }
   ]);
 
+  // The flare: a glow outside the globe's edge with a motion of its own. Rows show only for the motion they belong to;
+  // the one slider that every motion reads differently (flare.detail) is five rows, each under its motion's name for it.
+  const flare = c => c.flare.enabled, moves = c => c.flare.enabled && c.flare.motion !== 'none';
+  const motion = (...names) => c => c.flare.enabled && names.indexOf(c.flare.motion) >= 0;
+  const sunWind = c => c.flare.respectSun && c.light.enabled;       // the sun sets the wind's direction
+  const MOTIONS = [['none', 'Still'], ['flicker', 'Flicker'], ['breathe', 'Breathe'], ['solar', 'Solar flare'], ['aurora', 'Aurora'], ['wind', 'Solar wind'], ['pulse', 'Pulse rings']];
+  const detail = (name, label, tip) => ({ k: 'flare.detail', label: label, aria: 'Flare ' + label.toLowerCase(), when: motion(name), tip: tip });
+  section('Atmospheric Flare', c => [c.flare.enabled ? MOTIONS.find(m => m[0] === c.flare.motion)[1] : 'Off', c.flare.enabled], [
+    { k: 'flare.enabled', label: 'Flare', seg: onOff, tip: 'A glow that stops at the globe\'s edge and never shades inside it.' },
+    { note: 'Atmosphere also shades inside the globe\'s edge. For a clean center with this ocean, switch Atmosphere off.', when: c => c.flare.enabled && c.atmosphere.enabled && c.ocean.mode !== 'solid' },
+    { k: 'colors.flare', label: 'Flare color', when: flare },
+    { k: 'flare.gradient', label: 'Gradient', aria: 'Flare gradient', seg: onOff, when: flare, tip: 'Fades from an inner color at the rim to the flare color further out.' },
+    { k: 'colors.flareInner', label: 'Inner color', aria: 'Flare inner color', sub: true, when: c => c.flare.enabled && (c.flare.gradient || c.flare.motion === 'aurora') },
+    { k: 'flare.intensity', label: 'Intensity', aria: 'Flare intensity', when: flare },
+    { k: 'flare.thickness', label: 'Thickness', aria: 'Flare thickness', when: flare },
+    { k: 'flare.softness', label: 'Softness', aria: 'Flare softness', when: flare, tip: 'How gently the glow fades into the background.' },
+    { k: 'flare.underGlow', label: 'Under glow', aria: 'Flare under glow', seg: onOff, when: flare, tip: 'A pool of light beneath the globe, cut off at its edge.' },
+    { k: 'flare.respectSun', label: 'Respect sun', aria: 'Flare respect sun', seg: onOff, when: flare, tip: 'Brightens the glow on the day side and dims it on the night side.' },
+    { note: 'Respect sun shows once the sun is on, under Light.', when: c => c.flare.enabled && c.flare.respectSun && !c.light.enabled },
+    { k: 'flare.motion', label: 'Motion', aria: 'Flare motion', menu: MOTIONS, when: flare, tip: 'How the flare moves.' },
+    { k: 'flare.strength', label: 'Strength', aria: 'Flare strength', when: moves, tip: 'How much happens. At 0 the flare holds still.' },
+    { k: 'flare.speed', label: 'Speed', aria: 'Flare speed', when: moves },
+    detail('flicker', 'Unevenness', 'At 0 the whole ring flickers as one flame. At 1 each stretch of the ring flickers by itself.'),
+    detail('solar', 'Rays', 'How far the long streamers stand out from the corona.'),
+    detail('aurora', 'Curtains', 'How many curtains, and how fine.'),
+    detail('wind', 'Streaks', 'How strongly the tail is streaked.'),
+    detail('pulse', 'Rings', 'How many rings are in flight at once: 1 to 4.'),
+    { k: 'flare.eruptions', label: 'Eruptions', when: motion('solar'), tip: 'How often one starts: never at 0, about one a second at 1.' },
+    { k: 'flare.eruptionSize', label: 'Eruption size', when: motion('solar'), tip: 'How far the largest reach beyond the edge.' },
+    { k: 'flare.angle', label: 'Direction', aria: 'Wind direction', when: c => motion('wind')(c) && !sunWind(c), tip: 'Where the wind blows to, in degrees: 0 is up, 90 to the right.' },
+    { note: 'The wind blows away from the sun.', when: c => motion('wind')(c) && sunWind(c) },
+    { label: 'Pattern', text: 'Shuffle', when: motion('solar', 'aurora', 'wind'), run: () => setValue('flare.seed', 1 + Math.floor(Math.random() * 9998)) },
+    { note: 'The flare moves while Preview is on, or while the pointer is over the globe.', when: c => moves(c) && !c.globe.preview }
+  ]);
+
   section('Colors', c => [themeName(c.theme), true], [
     { custom: themesRow },
     { custom: saveThemeRow },
@@ -6397,6 +6440,8 @@ function buildPanel() {
       { k: 'colors.arcEnd', label: 'Arc end' },
       { k: 'colors.glow', label: 'Glow' },
       { k: 'colors.glowInner', label: 'Glow inner' },
+      { k: 'colors.flare', label: 'Flare' },
+      { k: 'colors.flareInner', label: 'Flare inner' },
       { k: 'colors.light', label: 'Sun light' },
       { k: 'colors.cityLights', label: 'City lights' }
     ] }
