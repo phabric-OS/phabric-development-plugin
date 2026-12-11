@@ -3,7 +3,7 @@
 <!-- Badges: two rows, each written on ONE line so it always renders as one row; keep the blank line between the rows. VERSION must match "version" in .claude-plugin/plugin.json; SKILLS and AGENTS are counts. pdp:update-plugin changes only those three numbers, in place. -->
 
 <!-- First row: keep in the same row -->
-![Claude Code plugin](https://img.shields.io/badge/CLAUDE_CODE-PLUGIN-D97757?style=for-the-badge&logo=claude&labelColor=black) [![Version](https://img.shields.io/badge/VERSION-0.14.0-green?style=for-the-badge&logo=claude&labelColor=black)](.claude-plugin/plugin.json) ![Agents](https://img.shields.io/badge/AGENTS-7-blue?style=for-the-badge&labelColor=black) ![Skills](https://img.shields.io/badge/SKILLS-155-blue?style=for-the-badge&labelColor=black)
+![Claude Code plugin](https://img.shields.io/badge/CLAUDE_CODE-PLUGIN-D97757?style=for-the-badge&logo=claude&labelColor=black) [![Version](https://img.shields.io/badge/VERSION-0.14.1-green?style=for-the-badge&logo=claude&labelColor=black)](.claude-plugin/plugin.json) ![Agents](https://img.shields.io/badge/AGENTS-7-blue?style=for-the-badge&labelColor=black) ![Skills](https://img.shields.io/badge/SKILLS-155-blue?style=for-the-badge&labelColor=black)
 
 <!-- Second row: keep in the same row -->
 ![React + Vite](https://img.shields.io/badge/REACT_%2B_VITE-TYPESCRIPT-61DAFB?style=for-the-badge&logo=react&labelColor=black) ![Power Apps code apps](https://img.shields.io/badge/POWER_APPS-CODE_APPS-742774?style=for-the-badge&labelColor=black) ![Section 508 / WCAG 2.2](https://img.shields.io/badge/SECTION_508-WCAG_2.2-005EA2?style=for-the-badge&labelColor=black)
