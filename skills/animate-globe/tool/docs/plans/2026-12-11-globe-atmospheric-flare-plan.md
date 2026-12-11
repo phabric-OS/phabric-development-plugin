@@ -416,7 +416,7 @@ In the install-react test: `assert.equal(first.modules.flare, false);`. Browser:
 
 - [ ] **Step 2:** Run. Expected: fail.
 - [ ] **Step 3:** `MODULE_BLOCKS` gains `{ id: 'globe-flare', uses: c => c.flare.enabled }` last. `install-react.mjs`: `flare: config.flare.enabled` in `modules`. `promptText`: with the flare on, one line among `notes`: `` - The Atmospheric Flare (`flare`) glows outside the globe's edge only, and moves only while the globe animates. `animated-globe.js` in this kit includes the flare code. Keep the file whole. ``
-- [ ] **Step 4:** Compare with Task 0's saved texts, for both designs, file by file. The only differences allowed: the `flare` section and the two colors wherever the config is printed, and the engine text by the core changes of Task 1. Write the differing line counts here: ____.
+- [ ] **Step 4:** Compare with Task 0's saved texts, for both designs, file by file. The only differences allowed: the `flare` section and the two colors wherever the config is printed, and the engine text by the core changes of Task 1. Write the differing line counts here: for the plain design and the one with an overlay and a timeline alike, `globe.config.json`, `embed-snippet.html` and `INTEGRATION_PROMPT.md` each lose 1 line and gain 20 (the `flare` section, 17 lines, and the two colors); `animated-globe.js` loses 6 and gains 15 (16 with the timeline module, for its `flare` line); `globe.html` loses 7 and gains 35 (36), the two together (2026-12-11). No file carries the flare module: both designs have the flare off.
 - [ ] **Step 5:** `npm run build`, `npm test`. Commit: `animate-globe: exports carry the flare module when the design uses it`.
 
 ### Task 11: Gate
