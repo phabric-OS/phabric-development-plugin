@@ -42,4 +42,4 @@ put('globe.config.json', JSON.stringify(config, null, 2) + '\n');
 put('AnimatedGlobe.tsx', tool('src/react/AnimatedGlobe.tsx'), true);
 put('index.ts', "export { AnimatedGlobe, globeDesign, type AnimatedGlobeProps } from './AnimatedGlobe';\nexport type * from './animated-globe';\n", true);
 
-console.log(JSON.stringify({ folder: dir, written, kept, landTier: landTier(config), modules: { overlays: config.overlays.length > 0, timeline: config.timeline.enabled && config.timeline.keyframes.length > 0, draw: config.timeline.enabled && config.timeline.keyframes.some(k => k.type === 'draw') }, notes }, null, 2));
+console.log(JSON.stringify({ folder: dir, written, kept, landTier: landTier(config), modules: { overlays: config.overlays.length > 0, timeline: config.timeline.enabled && config.timeline.keyframes.length > 0, draw: config.timeline.enabled && config.timeline.keyframes.some(k => k.type === 'draw'), flare: config.flare.enabled }, notes }, null, 2));

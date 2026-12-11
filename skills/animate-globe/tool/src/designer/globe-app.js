@@ -37,26 +37,27 @@ const ICON = {
 
 /* ---------- themes: each one sets every color ---------- */
 const COLOR_KEYS = Object.keys(DEF.colors);
-// background, ocean, dots, fill, outline, grid, markers, arcStart, arcEnd, glow, glowInner, light, cityLights
+// background, ocean, dots, fill, outline, grid, markers, arcStart, arcEnd, glow, glowInner, light, cityLights, flare, flareInner
 const theme = (id, name, list) => { const colors = {}; COLOR_KEYS.forEach((k, i) => { colors[k] = list[i]; }); return { id: id, name: name, colors: colors }; };
 const THEMES = [
-  theme('mono', 'Mono', ['#0A0A0A', '#000000', '#FFFFFF', '#333333', '#FFFFFF', '#616161', '#00E5FF', '#FFFFFF', '#00E5FF', '#8FB8FF', '#FFFFFF', '#FFF1DC', '#FFD9A0']),
-  theme('cyber', 'Cyber Cyan', ['#03090C', '#020608', '#5CF2FF', '#0C3A44', '#00E5FF', '#134A55', '#FF3D9A', '#00E5FF', '#FF3D9A', '#00D8FF', '#B8F8FF', '#D6FBFF', '#FFE08A']),
-  theme('sunset', 'Sunset', ['#140A12', '#1B0E1C', '#FFB38A', '#5A2440', '#FF8A5C', '#4A2A44', '#FFD166', '#FF5E7E', '#FFD166', '#FF7A59', '#FFD9A8', '#FFD2A6', '#FFE3A3']),
-  theme('aurora', 'Aurora', ['#050B10', '#04090D', '#7CFFCB', '#123B3A', '#5EEAD4', '#1D3B46', '#C084FC', '#5EEAD4', '#C084FC', '#34F5C5', '#A78BFA', '#E3FFF4', '#FFE29A']),
-  theme('blueprint', 'Blueprint', ['#0B2545', '#0D2B52', '#DCEBFF', '#1B4A86', '#FFFFFF', '#3E6CA8', '#FFD23F', '#FFFFFF', '#FFD23F', '#7FB2FF', '#FFFFFF', '#FFFFFF', '#FFE7A0']),
-  theme('ember', 'Ember', ['#0C0605', '#080403', '#FF9A5C', '#4A1A0E', '#FF6B35', '#3A1D14', '#FFE08A', '#FF4D2E', '#FFC857', '#FF5A1F', '#FFC98A', '#FFC08A', '#FFD27A']),
-  theme('ice', 'Ice', ['#E9F1F7', '#F6FAFD', '#4F7FA3', '#C6DAE9', '#2B5878', '#B1C9DC', '#0A84FF', '#2B5878', '#0A84FF', '#8CCBFF', '#FFFFFF', '#FFFFFF', '#FFB454']),
-  theme('paper', 'Paper', ['#F1EEE6', '#F8F6F0', '#15151A', '#DCD7CA', '#15151A', '#C2BCAD', '#1F4FD8', '#15151A', '#1F4FD8', '#B9B2A0', '#7C745F', '#FFFFFF', '#FFB347']),
-  theme('orbit', 'Orbit', ['#07060F', '#0A0918', '#C9C2FF', '#2A2560', '#8E7CFF', '#2B2850', '#FFC65C', '#8E7CFF', '#FFC65C', '#7A6BFF', '#D6CFFF', '#F1EEFF', '#FFD58A']),
-  theme('noir', 'Noir Gold', ['#0B0A08', '#070605', '#E8D5A8', '#3A2F1A', '#D4AF6A', '#3B3427', '#FFFFFF', '#D4AF6A', '#FFFFFF', '#D4AF6A', '#FFF0CC', '#FFE9C2', '#FFD890'])
+  theme('mono', 'Mono', ['#0A0A0A', '#000000', '#FFFFFF', '#333333', '#FFFFFF', '#616161', '#00E5FF', '#FFFFFF', '#00E5FF', '#8FB8FF', '#FFFFFF', '#FFF1DC', '#FFD9A0', '#FFB45C', '#FFF1D6']),
+  theme('cyber', 'Cyber Cyan', ['#03090C', '#020608', '#5CF2FF', '#0C3A44', '#00E5FF', '#134A55', '#FF3D9A', '#00E5FF', '#FF3D9A', '#00D8FF', '#B8F8FF', '#D6FBFF', '#FFE08A', '#00E5FF', '#D6FBFF']),
+  theme('sunset', 'Sunset', ['#140A12', '#1B0E1C', '#FFB38A', '#5A2440', '#FF8A5C', '#4A2A44', '#FFD166', '#FF5E7E', '#FFD166', '#FF7A59', '#FFD9A8', '#FFD2A6', '#FFE3A3', '#FF8A5C', '#FFE3A3']),
+  theme('aurora', 'Aurora', ['#050B10', '#04090D', '#7CFFCB', '#123B3A', '#5EEAD4', '#1D3B46', '#C084FC', '#5EEAD4', '#C084FC', '#34F5C5', '#A78BFA', '#E3FFF4', '#FFE29A', '#34F5C5', '#C084FC']),
+  theme('blueprint', 'Blueprint', ['#0B2545', '#0D2B52', '#DCEBFF', '#1B4A86', '#FFFFFF', '#3E6CA8', '#FFD23F', '#FFFFFF', '#FFD23F', '#7FB2FF', '#FFFFFF', '#FFFFFF', '#FFE7A0', '#7FB2FF', '#FFFFFF']),
+  theme('ember', 'Ember', ['#0C0605', '#080403', '#FF9A5C', '#4A1A0E', '#FF6B35', '#3A1D14', '#FFE08A', '#FF4D2E', '#FFC857', '#FF5A1F', '#FFC98A', '#FFC08A', '#FFD27A', '#FF5A1F', '#FFD27A']),
+  theme('ice', 'Ice', ['#E9F1F7', '#F6FAFD', '#4F7FA3', '#C6DAE9', '#2B5878', '#B1C9DC', '#0A84FF', '#2B5878', '#0A84FF', '#8CCBFF', '#FFFFFF', '#FFFFFF', '#FFB454', '#8CCBFF', '#0A84FF']),
+  theme('paper', 'Paper', ['#F1EEE6', '#F8F6F0', '#15151A', '#DCD7CA', '#15151A', '#C2BCAD', '#1F4FD8', '#15151A', '#1F4FD8', '#B9B2A0', '#7C745F', '#FFFFFF', '#FFB347', '#FFB347', '#D9601A']),
+  theme('orbit', 'Orbit', ['#07060F', '#0A0918', '#C9C2FF', '#2A2560', '#8E7CFF', '#2B2850', '#FFC65C', '#8E7CFF', '#FFC65C', '#7A6BFF', '#D6CFFF', '#F1EEFF', '#FFD58A', '#8E7CFF', '#FFD58A']),
+  theme('noir', 'Noir Gold', ['#0B0A08', '#070605', '#E8D5A8', '#3A2F1A', '#D4AF6A', '#3B3427', '#FFFFFF', '#D4AF6A', '#FFFFFF', '#D4AF6A', '#FFF0CC', '#FFE9C2', '#FFD890', '#D4AF6A', '#FFF0CC'])
 ];
 const userThemes = [];                                             // "Save theme" keeps them here until the page closes
 const allThemes = () => THEMES.concat(userThemes);
 const findTheme = id => allThemes().find(t => t.id === id) || null;
 // a name already on the list, in any letter case, is taken, so no two themes read the same
 const themeTaken = id => { const low = String(id).toLowerCase(); return low === 'custom' || allThemes().some(t => t.id.toLowerCase() === low || t.name.toLowerCase() === low); };
-const sameColors = (a, b) => COLOR_KEYS.every(k => a[k] === b[k]);
+// The flare's two colors are theme colors, but a theme saved before them has neither: it matches on the colors it has.
+const sameColors = (a, b) => GlobeLib.sameColors(a, b, COLOR_KEYS);
 // The id of the theme these colors belong to, or 'custom' once any color has been edited.
 function themeFor(colors, preferred) {
   const p = preferred ? findTheme(preferred) : null;
@@ -65,6 +66,13 @@ function themeFor(colors, preferred) {
   return t ? t.id : 'custom';
 }
 const themeName = id => { const t = findTheme(id); return t ? t.name : 'Custom'; };
+// A design as it was given (a link, an import, a template), made whole. sanitize fills each gap with its default; a
+// flare color the design left out comes from its theme instead, so a design saved before the flare keeps its theme.
+function designOf(raw, notes) {
+  const c = G.sanitize(raw, notes);
+  c.colors = GlobeLib.fillFlareColors(raw, c.colors, allThemes());
+  return c;
+}
 
 const STYLES = [
   ['dots', 'Dots'], ['outline', 'Outline'], ['solid', 'Solid'],
@@ -121,7 +129,7 @@ function styleIcon(id) {
 /* ---------- state ---------- */
 const stage = $('stage'), panel = $('panel'), panelBody = $('panel-body'), toasts = $('toasts');
 const mqSmall = matchMedia('(max-width: 760px)'), mqStill = matchMedia('(prefers-reduced-motion: reduce)');
-let cfg = G.sanitize(readLink() || {});
+let cfg = designOf(readLink() || {});
 cfg.theme = themeFor(cfg.colors, cfg.theme);
 let globe = null, forceMotion = false, saveTimer = 0, statsTimer = 0;
 const binds = [];                                                  // every row: { el, when(cfg), sync() }
@@ -159,7 +167,7 @@ function apply(patch, o) {
 // Swaps in a whole config (reset, import, undo).
 function replaceConfig(next, o) {
   tlSel = null;                                                    // a keyframe of the design that is leaving
-  cfg = G.sanitize(next);
+  cfg = designOf(next);
   cfg.theme = themeFor(cfg.colors, cfg.theme);
   globe.update(cfg, Object.assign({ replace: true }, o));
   refresh();
@@ -267,6 +275,13 @@ function colorRow(parent, def) {
     }
   });
 }
+// A choice with more names than fit across the control column: a menu. def.menu: [[value, text], ...].
+function menuRow(parent, def) {
+  const get = def.get || (() => read(def.k)), put = def.put || (v => setValue(def.k, v));
+  const sel = h('select', { class: 'field', 'aria-label': def.aria || def.label }, def.menu.map(o => h('option', { value: o[0], text: o[1] })));
+  on(sel, 'change', () => put(sel.value));
+  return mount(parent, def, sel, { value: get, reset: put, sync(v) { if (sel.value !== v) sel.value = v; } });
+}
 function buttonRow(parent, def) {
   const btn = on(h('button', { class: 'btn', type: 'button', text: def.text, title: def.tip }), 'click', def.run);
   return mount(parent, def, btn, { value: () => 0, sync() {} });
@@ -278,6 +293,7 @@ function rows(parent, defs) {
     else if (d.note) block(parent, h('p', { class: 'note', text: d.note }), d.when);
     else if (d.run) buttonRow(parent, d);
     else if (d.seg) segRow(parent, d);
+    else if (d.menu) menuRow(parent, d);
     else if (d.k.slice(0, 7) === 'colors.') colorRow(parent, d);
     else rangeRow(parent, d);
   }
@@ -915,6 +931,41 @@ function buildPanel() {
     { note: 'Respect sun shows once the sun is on, under Light.', when: c => c.atmosphere.enabled && c.atmosphere.respectSun && !c.light.enabled }
   ]);
 
+  // The flare: a glow outside the globe's edge with a motion of its own. Rows show only for the motion they belong to;
+  // the one slider that every motion reads differently (flare.detail) is five rows, each under its motion's name for it.
+  const flare = c => c.flare.enabled, moves = c => c.flare.enabled && c.flare.motion !== 'none';
+  const motion = (...names) => c => c.flare.enabled && names.indexOf(c.flare.motion) >= 0;
+  const sunWind = c => c.flare.respectSun && c.light.enabled;       // the sun sets the wind's direction
+  const MOTIONS = [['none', 'Still'], ['flicker', 'Flicker'], ['breathe', 'Breathe'], ['solar', 'Solar flare'], ['aurora', 'Aurora'], ['wind', 'Solar wind'], ['pulse', 'Pulse rings']];
+  const detail = (name, label, tip) => ({ k: 'flare.detail', label: label, aria: 'Flare ' + label.toLowerCase(), when: motion(name), tip: tip });
+  section('Atmospheric Flare', c => [c.flare.enabled ? MOTIONS.find(m => m[0] === c.flare.motion)[1] : 'Off', c.flare.enabled], [
+    { k: 'flare.enabled', label: 'Flare', seg: onOff, tip: 'A glow that stops at the globe\'s edge and never shades inside it.' },
+    { note: 'Atmosphere also shades inside the globe\'s edge. For a clean center with this ocean, switch Atmosphere off.', when: c => c.flare.enabled && c.atmosphere.enabled && c.ocean.mode !== 'solid' },
+    { k: 'colors.flare', label: 'Flare color', when: flare },
+    { k: 'flare.gradient', label: 'Gradient', aria: 'Flare gradient', seg: onOff, when: flare, tip: 'Fades from an inner color at the rim to the flare color further out.' },
+    { k: 'colors.flareInner', label: 'Inner color', aria: 'Flare inner color', sub: true, when: c => c.flare.enabled && (c.flare.gradient || c.flare.motion === 'aurora') },
+    { k: 'flare.intensity', label: 'Intensity', aria: 'Flare intensity', when: flare },
+    { k: 'flare.thickness', label: 'Thickness', aria: 'Flare thickness', when: flare },
+    { k: 'flare.softness', label: 'Softness', aria: 'Flare softness', when: flare, tip: 'How gently the glow fades into the background.' },
+    { k: 'flare.underGlow', label: 'Under glow', aria: 'Flare under glow', seg: onOff, when: flare, tip: 'A pool of light beneath the globe, cut off at its edge.' },
+    { k: 'flare.respectSun', label: 'Respect sun', aria: 'Flare respect sun', seg: onOff, when: flare, tip: 'Brightens the glow on the day side and dims it on the night side.' },
+    { note: 'Respect sun shows once the sun is on, under Light.', when: c => c.flare.enabled && c.flare.respectSun && !c.light.enabled },
+    { k: 'flare.motion', label: 'Motion', aria: 'Flare motion', menu: MOTIONS, when: flare, tip: 'How the flare moves.' },
+    { k: 'flare.strength', label: 'Strength', aria: 'Flare strength', when: moves, tip: 'How much happens. At 0 the flare holds still.' },
+    { k: 'flare.speed', label: 'Speed', aria: 'Flare speed', when: moves },
+    detail('flicker', 'Unevenness', 'At 0 the whole ring flickers as one flame. At 1 each stretch of the ring flickers by itself.'),
+    detail('solar', 'Rays', 'How far the long streamers stand out from the corona.'),
+    detail('aurora', 'Curtains', 'How many curtains, and how fine.'),
+    detail('wind', 'Streaks', 'How strongly the tail is streaked.'),
+    detail('pulse', 'Rings', 'How many rings are in flight at once: 1 to 4.'),
+    { k: 'flare.eruptions', label: 'Eruptions', when: motion('solar'), tip: 'How often one starts: never at 0, about one a second at 1.' },
+    { k: 'flare.eruptionSize', label: 'Eruption size', when: motion('solar'), tip: 'How far the largest reach beyond the edge.' },
+    { k: 'flare.angle', label: 'Direction', aria: 'Wind direction', when: c => motion('wind')(c) && !sunWind(c), tip: 'Where the wind blows to, in degrees: 0 is up, 90 to the right.' },
+    { note: 'The wind blows away from the sun.', when: c => motion('wind')(c) && sunWind(c) },
+    { label: 'Pattern', text: 'Shuffle', when: motion('solar', 'aurora', 'wind'), run: () => setValue('flare.seed', 1 + Math.floor(Math.random() * 9998)) },
+    { note: 'The flare moves while Preview is on, or while the pointer is over the globe.', when: c => moves(c) && !c.globe.preview }
+  ]);
+
   section('Colors', c => [themeName(c.theme), true], [
     { custom: themesRow },
     { custom: saveThemeRow },
@@ -930,6 +981,8 @@ function buildPanel() {
       { k: 'colors.arcEnd', label: 'Arc end' },
       { k: 'colors.glow', label: 'Glow' },
       { k: 'colors.glowInner', label: 'Glow inner' },
+      { k: 'colors.flare', label: 'Flare' },
+      { k: 'colors.flareInner', label: 'Flare inner' },
       { k: 'colors.light', label: 'Sun light' },
       { k: 'colors.cityLights', label: 'City lights' }
     ] }
@@ -1240,7 +1293,8 @@ async function listTemplates() {
   if (bad && bad !== tpl.reported) toast(res.errors.length + (res.errors.length === 1 ? ' template couldn\'t' : ' templates couldn\'t') + ' be read: ' + bad + '.');
   tpl.reported = bad;
 }
-// Themes saved into the folder come back on the next visit. Colors that are missing or not hex fall back to the defaults.
+// Themes saved into the folder come back on the next visit. Colors that are missing or not hex fall back to the defaults,
+// except the flare's two: a theme saved before them stays without, and applying it leaves the flare's colors alone.
 async function loadThemes() {
   let list = [];
   try { list = await store().readThemes(); } catch (e) { return; }
@@ -1249,7 +1303,7 @@ async function loadThemes() {
     const id = t.id.trim().slice(0, 24), name = t.name.trim().slice(0, 24) || id;
     if (!id || themeTaken(id) || themeTaken(name)) continue;
     const colors = {};
-    COLOR_KEYS.forEach(k => { colors[k] = normHex(t.colors[k]) || DEF.colors[k]; });
+    COLOR_KEYS.forEach(k => { const v = normHex(t.colors[k]); if (v) colors[k] = v; else if (GlobeLib.FLARE_COLORS.indexOf(k) < 0) colors[k] = DEF.colors[k]; });
     userThemes.push({ id: id, name: name, colors: colors });
     added++;
   }
@@ -1316,7 +1370,7 @@ async function openTemplateFiles(files) {
   if (data === null || typeof data !== 'object' || Array.isArray(data)) { toast('Couldn\'t open ' + f.name + ': it isn\'t valid JSON.'); return; }
   const name = data.meta && typeof data.meta.name === 'string' && data.meta.name ? data.meta.name : f.name.replace(/(\.config)?\.json$/i, '');
   const joined = await GlobeLib.joinLogos(data, async n => { const lf = files.find(x => x.name === n); return lf ? lf.text() : null; });
-  applyTemplate(name, G.sanitize(joined.data), false);
+  applyTemplate(name, designOf(joined.data), false);
   const miss = joined.missing;
   if (miss.length === 1) toast(miss[0] + ' wasn\'t among the files, so that logo is missing.');
   else if (miss.length) toast(miss.slice(0, -1).join(', ') + ' and ' + miss[miss.length - 1] + ' weren\'t among the files, so those logos are missing.');
@@ -1523,6 +1577,7 @@ function kfNumbers(type) {
     case 'light': return cfg.light.mode === 'time' ? [['timeOfDay', 'Time of day', 'light.clock', 'add', [-24, 48, 0.25], [0, 24, 0.25]]]
       : [['azimuth', 'Azimuth', 'light.azimuth', 'add', [-360, 720, 1], [0, 360, 1]], ['elevation', 'Elevation', 'light.elevation', 'add', [-90, 90, 1]]];
     case 'atmosphere': return [['intensity', 'Intensity', 'atmosphere.intensity', 'mul', [0, 4, 0.01], [0, 2, 0.01]]];
+    case 'flare': return [['intensity', 'Intensity', 'flare.intensity', 'mul', [0, 4, 0.01], [0, 2, 0.01]]];
     case 'landReveal': case 'draw': return [['amount', 'Amount', '', 'mul', [0, 1, 0.01]]];
     default: return [];
   }
@@ -1854,7 +1909,15 @@ function renderKfCard() {
       else if (type === 'landStyle') choose('Style', [['design', 'As designed']].concat(STYLES), () => raw('style'), v => setEnd(end, 'style', v), { aria: said('Style'), sub: sub, when: when });
       else if (type === 'theme') {
         const all = () => { const out = {}; for (const c of COLOR_KEYS) out[c] = 'design'; return out; };
-        const now = () => { const c = raw('colors'); if (c === 'design' || COLOR_KEYS.every(x => !(x in c) || c[x] === 'design')) return 'design'; return themeFor(Object.assign({}, cfg.colors, c)); };
+        // The theme this keyframe turns the design into. A keyframe made before the flare carries neither flare color, and
+        // is matched without them, so its card still names its theme.
+        const now = () => {
+          const c = raw('colors');
+          if (c === 'design' || COLOR_KEYS.every(x => !(x in c) || c[x] === 'design')) return 'design';
+          const to = Object.assign({}, cfg.colors, c);
+          for (const k of GlobeLib.FLARE_COLORS) if (!(k in c) || c[k] === 'design') delete to[k];
+          return themeFor(to);
+        };
         choose('Theme', [['design', 'As designed']].concat(allThemes().map(x => [x.id, x.name]), [['custom', 'Custom colors']]), now,
           v => { const th = findTheme(v); if (v === 'design') setEnd(end, 'colors', all()); else if (th) setEnd(end, 'colors', clone(th.colors)); }, { aria: said('Theme'), sub: sub, when: when });
       }
@@ -2029,7 +2092,7 @@ function importNow() {
   try { data = JSON.parse(text); } catch (e) { say('is-error', 'That is not valid JSON: ' + e.message); return; }
   if (data === null || typeof data !== 'object' || Array.isArray(data)) { say('is-error', 'A config is an object in curly braces, like the one "Copy config JSON" gives you.'); return; }
   const notes = [], before = globe.getConfig();
-  replaceConfig(G.sanitize(data, notes), { transition: 400 });
+  replaceConfig(designOf(data, notes), { transition: 400 });
   if (notes.length) { say('is-ok', 'Imported, with ' + notes.length + (notes.length === 1 ? ' change: ' : ' changes: ') + notes.slice(0, 6).join(' ') + (notes.length > 6 ? ' And ' + (notes.length - 6) + ' more.' : '')); return; }
   $('dlg-import').close();
   toast('Config imported.', { action: ['Undo', () => replaceConfig(before, { transition: 400 })] });

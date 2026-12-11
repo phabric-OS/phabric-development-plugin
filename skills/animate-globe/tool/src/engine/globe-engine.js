@@ -64,10 +64,16 @@ const DEFAULT_CONFIG = {
     colorMode: 'solid', gradient: 'golden', shadowMode: 'flat', shadowGradient: 'dusk'
   },
   atmosphere: { enabled: false, intensity: 1, thickness: 0.25, softness: 0.5, gradient: false, underGlow: false, respectSun: true },
+  // A glow that stays outside the globe's edge and has a motion of its own; drawn by the flare module. motion: none | flicker |
+  // breathe | solar | aurora | wind | pulse. strength: how much the motion does. detail: its fine structure (rays, curtains,
+  // streaks, rings). eruptions and eruptionSize: solar. angle: where the wind blows to (0 up, 90 right). seed: the pattern.
+  flare: { enabled: false, intensity: 1, thickness: 0.3, softness: 0.5, gradient: false, underGlow: false, respectSun: true,
+    motion: 'flicker', speed: 1, strength: 0.5, detail: 0.5, eruptions: 0.4, eruptionSize: 0.5, angle: 90, seed: 1 },
   colors: {
     background: '#0A0A0A', ocean: '#000000', dots: '#FFFFFF', fill: '#333333', outline: '#FFFFFF', grid: '#616161',
     markers: '#00E5FF', arcStart: '#FFFFFF', arcEnd: '#00E5FF',
-    glow: '#8FB8FF', glowInner: '#FFFFFF', light: '#FFF1DC', cityLights: '#FFD9A0'
+    glow: '#8FB8FF', glowInner: '#FFFFFF', light: '#FFF1DC', cityLights: '#FFD9A0',
+    flare: '#FFB45C', flareInner: '#FFF1D6'   // new colors go last: the designer's theme lists are in this order
   },
   overlays: [],                // text and logos (at most 12), each filled out from OVERLAY; drawn by the overlays module
   // The journey into this design (spec 10): keyframes (at most 64), each filled out from KEYFRAME; played by the timeline
@@ -79,7 +85,7 @@ const DEFAULT_CONFIG = {
 const KEYFRAME = { type: 'zoom', at: 0, dur: 1, ease: 'easeOut', target: '', group: '', from: null, to: null };
 // The values each type takes in from and to: a number, 'design', { rel: n }, a switch, or a name.
 const KEYFRAME_KEYS = {};
-('zoom:scale|position:x,y|rotation:lat,lon|flyTo:city,lat,lon|rotationSpeed:speed,direction|opacity:opacity|light:azimuth,elevation,timeOfDay|atmosphere:intensity|' +
+('zoom:scale|position:x,y|rotation:lat,lon|flyTo:city,lat,lon|rotationSpeed:speed,direction|opacity:opacity|light:azimuth,elevation,timeOfDay|atmosphere:intensity|flare:intensity|' +
   'landReveal:amount|draw:amount,style|landStyle:style|theme:colors|arcs:enabled|markers:show|overlayBegin:|overlayPause:|overlayStop:|overlayFadeIn:|overlayFadeOut:')
   .split('|').forEach(t => { const a = t.split(':'); KEYFRAME_KEYS[a[0]] = a[1] ? a[1].split(',') : []; });
 // One overlay's settings (spec 9.2). Placement fields that the attach mode doesn't use are kept but ignored.
@@ -107,6 +113,9 @@ const RANGES = {
   'light.azimuth': [0, 360, 1], 'light.elevation': [-90, 90, 1], 'light.intensity': [0, 2, 0.01],
   'light.ambient': [0, 1, 0.01], 'light.softness': [0.01, 1, 0.01], 'light.duration': [5, 86400, 1],
   'atmosphere.intensity': [0, 2, 0.01], 'atmosphere.thickness': [0.02, 1, 0.01], 'atmosphere.softness': [0, 1, 0.01],
+  'flare.intensity': [0, 2, 0.01], 'flare.thickness': [0.02, 1, 0.01], 'flare.softness': [0, 1, 0.01], 'flare.speed': [0.1, 3, 0.01],
+  'flare.strength': [0, 1, 0.01], 'flare.detail': [0, 1, 0.01], 'flare.eruptions': [0, 1, 0.01], 'flare.eruptionSize': [0, 1, 0.01],
+  'flare.angle': [0, 360, 1], 'flare.seed': [1, 9999, 1],
   'container.widthPx': [120, 4096, 1], 'container.heightPx': [120, 4096, 1], 'container.aspect': [0.25, 4, 0.0001],
   'container.x': [-2048, 4096, 1], 'container.y': [-2048, 4096, 1], 'container.radius': [0, 64, 1],
   'ocean.opacity': [0, 1, 0.01], 'ocean.blur': [0, 1, 0.01], 'ocean.edge': [0, 1, 0.01],
@@ -124,7 +133,7 @@ const GRADIENTS = Object.freeze([
   ['mono', 'Mono', ['#FFFFFF', '#6B6B6B']]
 ].map(g => Object.freeze({ id: g[0], name: g[1], stops: Object.freeze(g[2]) })));
 const GRADIENT_IDS = ['theme'].concat(GRADIENTS.map(g => g.id));
-const INTEGERS = { 'markers.count': 1, 'markers.seed': 1, 'arcs.count': 1,
+const INTEGERS = { 'markers.count': 1, 'markers.seed': 1, 'arcs.count': 1, 'flare.seed': 1,
   'container.widthPx': 1, 'container.heightPx': 1, 'container.x': 1, 'container.y': 1, 'container.radius': 1 };
 const ENUMS = {
   'container.width': ['responsive', 'fixed'],
@@ -145,7 +154,8 @@ const ENUMS = {
   'arcs.endpoint': ['pulse', 'dot', 'none'],
   'arcs.source': ['markers', 'cities'],
   'light.mode': ['manual', 'time'],
-  'light.direction': [1, -1]
+  'light.direction': [1, -1],
+  'flare.motion': ['none', 'flicker', 'breathe', 'solar', 'aurora', 'wind', 'pulse']
 };
 const FONT_IDS = ['system-sans', 'system-serif', 'system-mono', 'inter', 'dm-sans', 'manrope', 'space-grotesk', 'sora', 'archivo', 'bebas-neue', 'playfair-display', 'fraunces', 'jetbrains-mono'];
 // Overlay fields go in the same tables, as "overlays.<field>".
@@ -1227,7 +1237,7 @@ const ARC_SEGMENTS = 72, MAX_ARCS = 96, MAX_SPRITES = 512;
  * globe created after they are registered.
  * ------------------------------------------------------------------ */
 const MODULES = [];
-// mod: { name, init(ctx) -> { frame(dt) -> moving?, draw(gl), reconcile(prev, cfg), resize(), restore(), destroy() }, cleanSvg? },
+// mod: { name, init(ctx) -> { frame(dt) -> moving?, under(gl), draw(gl), reconcile(prev, cfg), resize(), restore(), destroy() }, cleanSvg? },
 // every hook optional. restore() follows a lost graphics context coming back.
 function use(mod) {
   if (!mod || typeof mod.name !== 'string' || typeof mod.init !== 'function') throw new Error('AnimatedGlobe.use needs { name, init(ctx) }.');
@@ -1235,11 +1245,11 @@ function use(mod) {
   if (i >= 0) MODULES[i] = mod; else MODULES.push(mod);
   return API;
 }
-// Overlays and a timeline need their modules; without one, say so once per page.
+// Overlays, a timeline and a flare need their modules; without one, say so once per page.
 const saidMissing = {};
 function noteMissing(c) {
-  for (const n of ['overlays', 'timeline']) {
-    if (saidMissing[n] || !(n === 'overlays' ? c.overlays.length : c.timeline.enabled && c.timeline.keyframes.length) || MODULES.some(m => m.name === n)) continue;
+  for (const n of ['overlays', 'timeline', 'flare']) {
+    if (saidMissing[n] || !(n === 'overlays' ? c.overlays.length : n === 'flare' ? c.flare.enabled : c.timeline.enabled && c.timeline.keyframes.length) || MODULES.some(m => m.name === n)) continue;
     saidMissing[n] = true;
     console.info('The ' + n + " module isn't loaded, so this globe goes without its " + n + '.');
   }
@@ -1910,6 +1920,7 @@ function create(target, userConfig, options) {
         hovering: hovering, dragging: dragging, inputs: inputs }),
       override(path, value) { if (value === undefined) delete over[path]; else over[path] = value; overDirty = dirty = true; },
       value: path => over[path],
+      color: C,                                                    // name -> [r, g, b], each 0..1, as eased just now
       // Turns the globe to face a place by the shortest way; now: without easing there.
       view(la, lo, now) {
         latT = clamp(la, -90, 90); lonT += wrap180(lo - wrap180(lonT)); velLat = velLon = 0;
@@ -2085,6 +2096,9 @@ function create(target, userConfig, options) {
       p.v2('uUnderDir', ux, uy); p.v3('uSun', sunView);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
+    // Modules draw under the globe here: the unit quad is bound (attribute 0: corners -1..1, four vertices, TRIANGLE_STRIP),
+    // blending is premultiplied "over", the frame is the target. A module may change the program in use and nothing else.
+    if (mods.length) hook('under', gl);
 
     const s = P.surface.use();
     s.v4('uRect', cx / W * 2 - 1, cy / H * 2 - 1, (R + 2) / W * 2, (R + 2) / H * 2);

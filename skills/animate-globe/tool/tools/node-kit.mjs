@@ -5,7 +5,7 @@ import { sourceText } from './sources.mjs';
 
 const ctx = vm.createContext({ console, TextEncoder, TextDecoder, atob, btoa, Blob, structuredClone });
 ctx.window = ctx;
-for (const id of ['globe-engine', 'globe-overlays', 'globe-timeline', 'globe-draw', 'globe-lib', 'globe-kit']) vm.runInContext(sourceText(id), ctx, { filename: id + '.js' });
+for (const id of ['globe-engine', 'globe-overlays', 'globe-timeline', 'globe-draw', 'globe-flare', 'globe-lib', 'globe-kit']) vm.runInContext(sourceText(id), ctx, { filename: id + '.js' });
 
 export const G = ctx.AnimatedGlobe;
 export const GlobeLib = ctx.GlobeLib;
