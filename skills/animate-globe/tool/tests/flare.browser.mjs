@@ -138,11 +138,11 @@ async function noBleed(m, what) {
   ok(diffs(on, off, g, outside(g)) > 100, what + ': the flare drew nothing outside the edge');
 }
 // The flare ends before the distance extent() gives, so the quad sized from it cuts nothing off: no pixel is lit past
-// it, and none within three pixels of it is more than barely lit.
+// it, and none in the last pixel and a half before it is more than barely lit (the quad has two pixels to spare).
 async function withinExtent(m, what) {
   const p = await pixels(m), g = geo(m), f = m.globe.getConfig().flare, far = g.R * (1 + G().flare.util.extent(f)) + 2;
   let beyond = 0, cut = 0, lit = 0;
-  each(p, g, (d, i) => { const a = p.data[i + 3]; if (!a) return; if (d > far) beyond++; else if (d > far - 3 && a > 1) cut++; else if (d > g.R + 1) lit++; });
+  each(p, g, (d, i) => { const a = p.data[i + 3]; if (!a) return; if (d > far) beyond++; else if (d > far - 1.5 && a > 1) cut++; else if (d > g.R + 1) lit++; });
   what += ' (extent ' + (far - g.R).toFixed(1) + ' px)';
   ok(far < Math.hypot(g.W, g.H) / 2 - 20, what + ': the box is too small to see past the extent');
   eq([beyond, cut], [0, 0], what + ': pixels lit past the extent, and pixels cut off at it');
@@ -675,6 +675,183 @@ Object.assign(checks, {
       const p = await pixels(m), there = along(p, g, at.e, 0.5, 1.3), not = along(p, g, twin(at.e, at.clock), 0.5, 1.3);
       ok(there > 40 && not === 0, 'the module should draw the eruption on the sun\'s side: alpha ' + there + ' there, ' + not + ' where it would be without a sun');
     } finally { gone(m); }
+  }
+});
+
+/* ---- aurora and solar wind ---- */
+// Alpha round a circle some way above the edge (in radii), 720 samples, from the top, clockwise; with their places.
+function circle(p, g, above) {
+  const out = [], d = g.R * (1 + above);
+  for (let i = 0; i < 720; i++) { const a = i * Math.PI / 360, x = Math.floor(g.cx + Math.sin(a) * d), y = Math.floor(g.cy - Math.cos(a) * d); out.push({ a: x >= 0 && y >= 0 && x < p.w && y < p.h ? p.data[(y * p.w + x) * 4 + 3] : 0, x: x, y: y }); }
+  return out;
+}
+// How many separate peaks a ring of numbers has: places that are the highest for 3 degrees either side and stand 10 or
+// more above the lowest within 7.5 degrees (after a little smoothing).
+function peaks(ring) {
+  const n = ring.length, at = i => ring[((i % n) + n) % n].a, v = ring.map((_, i) => (at(i - 2) + at(i - 1) + at(i) + at(i + 1) + at(i + 2)) / 5), sm = i => v[((i % n) + n) % n];
+  let count = 0;
+  for (let i = 0; i < n; i++) {
+    let top = true, low = sm(i);
+    for (let j = 1; j <= 15; j++) { if (j <= 6 && (sm(i - j) >= sm(i) || sm(i + j) > sm(i))) top = false; low = Math.min(low, sm(i - j), sm(i + j)); }
+    if (top && sm(i) - low >= 10) count++;
+  }
+  return count;
+}
+// The brightest alpha in a small square around a point given from the globe's center, in radii (x right, y up).
+function near(p, g, x, y) {
+  let top = 0;
+  for (let dy = -12; dy <= 12; dy += 2) for (let dx = -12; dx <= 12; dx += 2) {
+    const px = Math.floor(g.cx + x * g.R + dx), py = Math.floor(g.cy - y * g.R + dy);
+    if (px >= 0 && py >= 0 && px < p.w && py < p.h) top = Math.max(top, p.data[(py * p.w + px) * 4 + 3]);
+  }
+  return top;
+}
+Object.assign(checks, {
+  // An aurora shifts between the two flare colors along the ring, gradient or no gradient.
+  async 'aurora-colors'() {
+    moving();
+    const m = await mount(deep(BARE, { colors: { flare: '#00FF00', flareInner: '#FF00FF' }, flare: { enabled: true, motion: 'aurora', gradient: false, softness: 1, intensity: 2 } }));
+    try {
+      await hide(m);
+      const g = geo(m);
+      const count = async () => {
+        const p = await pixels(m);
+        let green = 0, magenta = 0;
+        each(p, g, (d, i) => { if (d < g.R + 2 || p.data[i + 3] < 60) return; const r = p.data[i], gr = p.data[i + 1], b = p.data[i + 2]; if (gr > 2 * Math.max(r, b)) green++; else if (r > 2 * gr && b > 2 * gr) magenta++; });
+        return [green, magenta];
+      };
+      const aurora = await count();
+      ok(aurora[0] > 100 && aurora[1] > 100, 'an aurora should have stretches of the flare color and of the inner color: ' + aurora);
+      await set(m, { flare: { motion: 'none' } });
+      const plain = await count();
+      ok(plain[0] > 100 && plain[1] === 0, 'the plain glow with no gradient should have none of the inner color: ' + plain);
+    } finally { gone(m); }
+  },
+  async 'aurora-curtains'() {
+    moving();
+    const T = 0.3, m = await mount(deep(BARE, { flare: { enabled: true, motion: 'aurora', softness: 1, thickness: T, detail: 1 } }));
+    try {
+      await hide(m);
+      const g = geo(m), many = peaks(circle(await pixels(m), g, 0.8 * T));
+      await set(m, { flare: { detail: 0 } });
+      const few = peaks(circle(await pixels(m), g, 0.8 * T));
+      ok(many >= 6 && few < many, 'curtains round the ring at detail 1 and at detail 0: ' + many + ' and ' + few);
+    } finally { gone(m); }
+  },
+  // The tail is downwind: where the angle says, or away from the sun when the flare respects one.
+  async 'wind-direction'() {
+    moving();
+    const T = 0.3, m = await mount(deep(BARE, { globe: { scale: 0.5 }, flare: { enabled: true, motion: 'wind', thickness: T, angle: 90, respectSun: true } }));
+    try {
+      await hide(m);
+      const g = geo(m), sides = async () => { const p = await pixels(m); return [near(p, g, -1 - 1.5 * T, 0), near(p, g, 1 + 1.5 * T, 0)]; };
+      let v = await sides();
+      ok(v[0] === 0 && v[1] > 20, 'angle 90: the tail should be on the right: alpha left and right ' + v);
+      await set(m, { flare: { angle: 270 } });
+      v = await sides();
+      ok(v[0] > 20 && v[1] === 0, 'angle 270: the tail should be on the left: ' + v);
+      for (const angle of [270, 90, 0]) {
+        await set(m, { flare: { angle: angle }, light: { enabled: true, mode: 'manual', azimuth: 90, elevation: 0 } });
+        ok(m.ctx.state().sunView[0] > 0.5, 'the sun should be at the right');
+        v = await sides();
+        ok(v[0] > 20 && v[1] === 0, 'sun at the right, angle ' + angle + ': the tail should be on the left, and lit: ' + v);
+      }
+      await set(m, { flare: { respectSun: false, angle: 90 } });
+      v = await sides();
+      ok(v[0] === 0 && v[1] > 20, 'Respect sun off: the angle decides again: ' + v);
+    } finally { gone(m); }
+  },
+  async 'no-bleed-aurora-wind'() { await bleedAt(['aurora', 'wind'], [0, 0.37, 2.1, 7.9], { detail: 1 }); },
+  async 'within-extent-aurora-wind'() {
+    moving();
+    for (const motion of ['aurora', 'wind']) {
+      const m = await mount(deep(BARE, { globe: { scale: 0.4 }, flare: { enabled: true, motion: motion, intensity: 2, softness: 1, thickness: 0.3, strength: 1, detail: 1 } }));
+      try {
+        await hide(m);
+        for (const t of [0, 0.37, 2.1, 7.9]) { await pin(m, t); await withinExtent(m, motion + ' at ' + t + ' s'); }
+        m.globe.update({ flare: { detail: 0, thickness: 0.05 } });
+        await pin(m, 2.1); await withinExtent(m, motion + ', thin, detail 0');
+      } finally { gone(m); }
+    }
+  },
+  async 'moves-and-rests-aurora-wind'() { await movesAndRests(['aurora', 'wind'], false); },
+  // A change of motion fades the old one's shapes out and the new one's in: no curtain goes in one frame.
+  async 'switch-fades'() {
+    moving();
+    const T = 0.3, m = await mount(deep(BARE, { globe: { scale: 0.5 }, flare: { enabled: true, motion: 'aurora', softness: 1, intensity: 2, thickness: T, detail: 1 } }));
+    try {
+      await hide(m);
+      const g = geo(m), top = circle(await pixels(m), g, 1.2 * T).reduce((a, v) => (v.a > a.a ? v : a));
+      ok(top.a > 40, 'no curtain to watch (brightest alpha ' + top.a + ')');
+      m.log.alpha = []; m.log.watch = [top.x, g.H - 1 - top.y];
+      m.globe.update({ flare: { motion: 'none' } });
+      await wait(800);
+      m.log.watch = null;
+      const seen = m.log.alpha;
+      ok(new Set(seen).size >= 5 && seen.every((v, i) => !i || v <= seen[i - 1]) && seen[seen.length - 1] === 0, 'the curtain should fade out over several frames: ' + seen.join());
+      eq(m.globe.getConfig().flare.motion, 'none', 'the motion');
+    } finally { gone(m); }
+  },
+  // The ring closes: straight below the globe, where the angle round it wraps, the picture has no step. Rows of
+  // pixels are compared three pixels apart across that line and beside it; a seam is a step far larger than its neighbors.
+  async 'no-seam'() {
+    moving();
+    const bad = [];
+    for (const motion of G().flare.MOTIONS) for (const detail of [0, 0.5, 0.8, 1]) {
+      const m = await mount(deep(BARE, { globe: { scale: 0.5 }, flare: { enabled: true, motion: motion, intensity: 2, softness: 1, thickness: 0.5, strength: 1, detail: detail, eruptions: 0 } }));
+      try {
+        await hide(m);
+        for (const t of [0.4, 33.3]) {
+          await pin(m, t);
+          const p = await pixels(m), g = geo(m), at = (dx, y) => p.data[(y * p.w + Math.floor(g.cx + dx)) * 4 + 3];
+          let steps = 0;
+          for (let y = Math.ceil(g.cy + g.R + 3); y < p.h - 2; y++) {
+            const across = Math.abs(at(-1.5, y) - at(1.5, y)), beside = Math.max(Math.abs(at(-4.5, y) - at(-1.5, y)), Math.abs(at(1.5, y) - at(4.5, y)));
+            if (across > 3 * beside + 8) steps++;
+          }
+          if (steps > 2) bad.push(motion + ', detail ' + detail + ', at ' + t + ' s: ' + steps + ' rows');
+        }
+      } finally { gone(m); }
+    }
+    eq(bad, [], 'a seam straight below the globe');
+  },
+  // The wind's streaks are soft: down a column across the tail no single row stands apart from the rows above and
+  // below it (a hairline where the noise's cells meet).
+  async 'wind-no-hairline'() {
+    moving();
+    const bad = [];
+    for (const size of [400, 640, 1000]) {
+      const m = await mount(deep(BARE, { globe: { scale: 0.5 }, flare: { enabled: true, motion: 'wind', angle: 90, intensity: 2 } }), null, size);
+      try {
+        await hide(m);
+        await pin(m, 0.4);
+        const p = await pixels(m), g = geo(m);
+        for (const out of [0.7, 0.8, 0.95, 1.05, 1.3]) {
+          const x = Math.floor(g.cx + out * g.R), at = y => p.data[(y * p.w + x) * 4 + 3];
+          for (let y = Math.ceil(g.cy - g.R); y < g.cy + g.R; y++) {
+            if (Math.hypot(x + 0.5 - g.cx, y + 0.5 - g.cy) < g.R + 3) continue;   // the globe's own edge is a step, and not this check's business
+            const a = at(y) - at(y - 1), b = at(y) - at(y + 1);
+            if (a * b > 0 && Math.min(Math.abs(a), Math.abs(b)) > 10) bad.push(size + ' px, column at ' + out + ' radii, row ' + y + ': ' + [at(y - 1), at(y), at(y + 1)]);
+          }
+        }
+      } finally { gone(m); }
+    }
+    eq(bad.slice(0, 6), [], 'rows that stand apart from both neighbors');
+  },
+  // Every motion draws, with the globe ready and nothing said on the console.
+  async 'compiles-all'() {
+    for (const motion of G().flare.MOTIONS) {
+      let m = null;
+      const said = await errorsDuring(async () => { m = await mount(deep(BARE, { flare: { enabled: true, motion: motion } })); });
+      try {
+        eq([motion, m.globe.getStats().status, said], [motion, 'ready', []], 'motion, status and console errors');
+        await hide(m);
+        const p = await pixels(m), g = geo(m);
+        let lit = 0;
+        each(p, g, (d, i) => { if (d > g.R + 1 && p.data[i + 3] > 8) lit++; });
+        ok(lit > 500, motion + ': nothing drawn outside the edge');
+      } finally { gone(m); }
+    }
   }
 });
 
