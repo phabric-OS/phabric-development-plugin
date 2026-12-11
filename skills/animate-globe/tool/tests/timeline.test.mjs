@@ -228,3 +228,7 @@ test('draw: without its module the timeline says so once', () => {
   for (let i = 0; i < 2; i++) { const d = mk(kf); H.timeline.util.stateAt(d.timeline, d, 0.5); H.timeline.util.stateAt(d.timeline, d, 0.6); }
   assert.deepEqual(said, ["The draw module isn't loaded, so this globe goes without its draw."]);
 });
+test('flare: the intensity eases, relative to the design', () => {
+  const d = design([{ type: 'flare', at: 0, dur: 2, from: { intensity: { rel: 0 } }, to: { intensity: 'design' } }], { flare: { enabled: true, intensity: 1.4 } });
+  near(at(d, 0).values['flare.intensity'], 0); near(at(d, 1).values['flare.intensity'], 0.7); near(at(d, 2).values['flare.intensity'], 1.4);
+});
