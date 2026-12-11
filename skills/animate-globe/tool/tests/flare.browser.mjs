@@ -483,7 +483,7 @@ Object.assign(checks, {
   // needs reduced motion emulated: nothing moves, and a held clock is ignored
   async 'moves-still'() {
     ok(still(), 'this check needs reduced motion emulated');
-    for (const motion of MOVERS) {
+    for (const motion of MOVERS.concat(['solar', 'aurora', 'wind'])) {
       const m = await running({ motion: motion });
       try {
         const a = await pixels(m);
@@ -491,7 +491,15 @@ Object.assign(checks, {
         await pin(m, 5);
         ok(same(a, await pixels(m)), motion + ': a held clock changed the still pose');
         await set(m, { flare: { motion: 'none' } });
-        ok(same(a, await pixels(m)), motion + ': under reduced motion it should be the still glow');
+        // Flicker, Breathe and Pulse rings have no structure of their own: held still they are the Still glow. Solar
+        // flare, Aurora and Solar wind keep theirs (rays, curtains, tail), the same picture every time (spec 5.5).
+        const plain = same(a, await pixels(m));
+        if (MOVERS.indexOf(motion) >= 0) ok(plain, motion + ': under reduced motion it should be the still glow');
+        else {
+          ok(!plain, motion + ': under reduced motion it lost its structure and is the plain glow');
+          await set(m, { flare: { motion: motion } });
+          ok(same(a, await pixels(m)), motion + ': its still pose is not the same picture the second time');
+        }
       } finally { gone(m); }
     }
   },
@@ -794,6 +802,9 @@ Object.assign(checks, {
   },
   // The ring closes: straight below the globe, where the angle round it wraps, the picture has no step. Rows of
   // pixels are compared three pixels apart across that line and beside it; a seam is a step far larger than its neighbors.
+  // Fine streaks along the radius (the Solar flare's corona) make a few such steps in any column near the bottom, the
+  // line or not: over 60 clock times the line had 0.75 such rows on average and the columns 10 pixels away 0.4 to 0.6.
+  // So the line is held against the columns 15 pixels to each side, and a seam is many more rows than they have.
   async 'no-seam'() {
     moving();
     const bad = [];
@@ -804,12 +815,16 @@ Object.assign(checks, {
         for (const t of [0.4, 33.3]) {
           await pin(m, t);
           const p = await pixels(m), g = geo(m), at = (dx, y) => p.data[(y * p.w + Math.floor(g.cx + dx)) * 4 + 3];
-          let steps = 0;
-          for (let y = Math.ceil(g.cy + g.R + 3); y < p.h - 2; y++) {
-            const across = Math.abs(at(-1.5, y) - at(1.5, y)), beside = Math.max(Math.abs(at(-4.5, y) - at(-1.5, y)), Math.abs(at(1.5, y) - at(4.5, y)));
-            if (across > 3 * beside + 8) steps++;
-          }
-          if (steps > 2) bad.push(motion + ', detail ' + detail + ', at ' + t + ' s: ' + steps + ' rows');
+          const rows = off => {
+            let steps = 0;
+            for (let y = Math.ceil(g.cy + g.R + 3); y < p.h - 2; y++) {
+              const across = Math.abs(at(off - 1.5, y) - at(off + 1.5, y)), beside = Math.max(Math.abs(at(off - 4.5, y) - at(off - 1.5, y)), Math.abs(at(off + 1.5, y) - at(off + 4.5, y)));
+              if (across > 3 * beside + 8) steps++;
+            }
+            return steps;
+          };
+          const steps = rows(0), usual = Math.max(rows(-15), rows(15));
+          if (steps > usual + 5) bad.push(motion + ', detail ' + detail + ', at ' + t + ' s: ' + steps + ' rows, against ' + usual + ' beside the line');
         }
       } finally { gone(m); }
     }
@@ -1269,6 +1284,49 @@ Object.assign(checks, {
       ok(diffs(on, off, g, outside(g)) > 100, 'the flare drew nothing outside the edge: ' + diffs(on, off, g, outside(g)) + ' pixels differ');
       eq(w.__log.slice(), [], 'the page\'s console');
     } finally { if (fr) fr.remove(); await fresh(); }
+  }
+});
+
+/* ---- after the whole-branch review ---- */
+// How much the picture outside the edge changes in the 0.02 s of clock around t: the mean change of a pixel's alpha, 0..255.
+async function changeAt(m, g, t) {
+  await pin(m, t - 0.01); const a = await pixels(m);
+  await pin(m, t + 0.01); const b = await pixels(m);
+  let sum = 0, n = 0;
+  each(a, g, (d, i) => { if (d > g.R + 1) { sum += Math.abs(a.data[i + 3] - b.data[i + 3]); n++; } });
+  return sum / n;
+}
+Object.assign(checks, {
+  // The shader's clock starts again every 3600 seconds of motion, so that its numbers stay small. Nothing may show it:
+  // the frame just after is as close to the frame just before as any two frames that far apart.
+  // Flicker, Breathe and Pulse rings at the ends of their ranges stay inside the quad the module draws.
+  async 'within-extent-movers'() {
+    moving();
+    for (const motion of MOVERS) for (const speed of [1, 3]) {
+      const m = await mount(deep(BARE, { globe: { scale: 0.4 }, flare: { enabled: true, motion: motion, intensity: 2, softness: 1, thickness: 0.3, strength: 1, detail: 1, speed: speed } }));
+      try {
+        await hide(m);
+        // 2 s is Breathe breathed in; the rest catch a ring near the rim, midway and at the end of its way, and a gutter or two
+        for (const t of [0, 0.05, 0.37, 1.2, 2, 2.35, 7.9]) { await pin(m, t); await withinExtent(m, motion + ' at speed ' + speed + ', ' + t + ' s'); }
+        m.globe.update({ flare: { detail: 0, thickness: 0.05 } });
+        await pin(m, 2); await withinExtent(m, motion + ' at speed ' + speed + ', thin, detail 0');
+      } finally { gone(m); }
+    }
+  },
+  async 'clock-wrap'() {
+    moving();
+    for (const flare of [{ motion: 'flicker', detail: 1 }, { motion: 'solar' }, { motion: 'aurora' }, { motion: 'wind', detail: 1 }]) {
+      const m = await mount(deep(BARE, { flare: Object.assign({ enabled: true, strength: 1, thickness: 0.6 }, flare) }));
+      try {
+        await hide(m);
+        const g = geo(m), usual = Math.max(await changeAt(m, g, 1800), await changeAt(m, g, 2700.3), await changeAt(m, g, 911.7));
+        ok(usual > 0, flare.motion + ': nothing moves in 0.02 s, so the check proves nothing');
+        for (const t of [3600, 7200, 36000]) {
+          const wrap = await changeAt(m, g, t);
+          ok(wrap <= usual * 3 + 0.2, flare.motion + ': the picture jumps where the clock starts again at ' + t + ' s: a pixel changes by ' + wrap.toFixed(2) + ' on average, against ' + usual.toFixed(2) + ' in any other 0.02 s');
+        }
+      } finally { gone(m); }
+    }
   }
 });
 

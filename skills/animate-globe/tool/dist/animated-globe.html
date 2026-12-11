@@ -4492,7 +4492,9 @@ function side(sun) {
 
 const SLOT = 0.5, LIFE = 4;                                          // clock seconds: one slot, and the longest an eruption lasts
 // The eruptions in flight at a clock time, youngest first, at most six. Time is cut into slots; a slot has one eruption
-// or none, and everything about it comes from the seed and the slot's number.
+// or none, and everything about it comes from the seed and the slot's number. The seventh is dropped: one that would
+// start while six older ones burn never starts, so none is cut short to make room. Older ones that were dropped
+// themselves count too, which keeps the rule a matter of the eight slots before it and of nothing else.
 //   id: the slot.  angle: radians, 0 up, clockwise.  width: half-width in radians.  age: 0..1 of its life.
 //   size: peak height in radii.  kind: 0 a jet, 1 a loop.
 // sun: [x, y, z] in view space, or null. With a sun that has a side, more of them start on that side.
@@ -4501,10 +4503,15 @@ function events(flare, clock, sun) {
   if (!(e > 0)) return out;
   // seconds between eruptions, on average: 12 at 0.1, 1 at 1, and without end towards 0
   const chance = SLOT / (e < 0.1 ? 1.2 / e : Math.pow(12, (1 - e) / 0.9)), s = side(sun), last = Math.floor(clock / SLOT);
-  for (let n = last; n >= last - LIFE / SLOT - 1 && out.length < 6; n--) {
-    if (rnd(flare.seed, 1, n) >= chance) continue;
-    const age = (clock - (n + rnd(flare.seed, 2, n)) * SLOT) / (2 + 2 * rnd(flare.seed, 3, n));
+  // a slot's eruption: whether it has one, when it starts, how long it lasts
+  const has = n => rnd(flare.seed, 1, n) < chance, from = n => (n + rnd(flare.seed, 2, n)) * SLOT, life = n => 2 + 2 * rnd(flare.seed, 3, n);
+  for (let n = last; n >= last - LIFE / SLOT - 1; n--) {
+    if (!has(n)) continue;
+    const t0 = from(n), age = (clock - t0) / life(n);
     if (age < 0 || age >= 1) continue;
+    let older = 0;
+    for (let m = n - LIFE / SLOT; m < n; m++) if (has(m) && from(m) + life(m) > t0) older++;
+    if (older >= 6) continue;
     const kind = rnd(flare.seed, 4, n) < 1 / 3 ? 1 : 0, size = (0.1 + 0.5 * flare.eruptionSize) * (0.45 + 0.55 * rnd(flare.seed, 5, n));
     let angle = rnd(flare.seed, 6, n) * TAU;
     if (s) { const d = angle - Math.PI; angle = Math.atan2(s[0], s[1]) + d * Math.abs(d) / Math.PI; }   // squeezed towards the sun's side
@@ -4518,11 +4525,14 @@ function events(flare, clock, sun) {
 //   motion: its number.  gain: brightness of the whole ring.  reach: how far the whole ring reaches.
 //   k: strength x w, how much happens.  wind: a unit vector, where the wind blows to.
 //   rings: the phase (0..1) of each ring in flight.  events: the eruptions in flight.
+//   calm: 1 up to speed 1, then 1 / speed. The parts that change fastest are damped by it, so that a higher speed
+//   makes the motion quicker and never a strobe: no step from one frame to the next grows with the speed.
 // w: the events weight, 0 at rest and 1 in full motion. With k at 0 gain and reach are 1, and no ring or eruption flies.
 // sun: [x, y, z] in view space when the flare respects a sun that is on, else null.
 function signals(flare, clock, w, sun) {
   const name = flare.motion, k = flare.strength * w, seed = flare.seed, a = flare.angle * Math.PI / 180, s = name === 'wind' && side(sun);
-  const out = { motion: Math.max(MOTIONS.indexOf(name), 0), gain: 1, reach: 1, k: k, w: w, detail: flare.detail,
+  const calm = Math.min(1, 1 / (flare.speed || 1));
+  const out = { motion: Math.max(MOTIONS.indexOf(name), 0), gain: 1, reach: 1, k: k, w: w, detail: flare.detail, calm: calm,
     wind: s ? [-s[0], -s[1]] : [Math.sin(a), Math.cos(a)], rings: [], events: [] };
   if (!(k > 0)) return out;
   if (name === 'flicker') {
@@ -4530,14 +4540,17 @@ function signals(flare, clock, w, sun) {
     // a dip that falls in 0.15 s and recovers in a third of a second.
     const n = Math.floor(clock / 0.9), t = clock - (n + rnd(seed, 14, n) * 0.4) * 0.9;
     const dip = rnd(seed, 13, n) < 0.25 ? (0.3 + 0.2 * rnd(seed, 15, n)) * (t < 0.15 ? smooth(t / 0.15) : 1 - smooth((t - 0.15) / 0.33)) : 0;
-    out.gain = clamp(1 + k * ((noise(seed, 11, clock * 1.3) - 0.6) * 0.45 + (noise(seed, 12, clock * 7) - 0.5) * 0.12 - dip), 1 - k, 1.25);
+    out.gain = clamp(1 + k * ((noise(seed, 11, clock * 1.3) - 0.6) * 0.45 + calm * ((noise(seed, 12, clock * 7) - 0.5) * 0.12 - dip)), 1 - k, 1.25);
     out.reach = 1 + (out.gain - 1) * 0.35;                           // the flame shortens as it dims
   } else if (name === 'breathe') {
     const b = -Math.cos(clock / 4 * TAU) / 2;                        // -0.5 breathed out, 0.5 breathed in
     out.gain = 1 + k * b * 0.8; out.reach = 1 + k * b;
   } else if (name === 'pulse') {
-    const n = 1 + Math.round(flare.detail * 3);
-    for (let i = 0; i < n; i++) { const p = (clock / 2.4 + i / n) % 1; out.rings.push(p); out.gain += k * 0.45 * Math.exp(-p * 9); }   // the rim brightens as each one leaves
+    // The rim brightens as each ring leaves: up to its peak over the first stretch of the ring's way (a tenth of a
+    // second at speed 1 and above), then away. Past two rings a second the flash shrinks with the cube of the rate, so
+    // rings that leave often flash faintly.
+    const n = 1 + Math.round(flare.detail * 3), rate = n * (flare.speed || 1) / 2.4, flash = 0.45 * (rate > 2 ? Math.pow(2 / rate, 3) : 1), up = 1 / (24 * calm);
+    for (let i = 0; i < n; i++) { const p = (clock / 2.4 + i / n) % 1; out.rings.push(p); out.gain += k * flash * (p < up ? p / up : Math.exp((up - p) * 9)); }
   } else if (name === 'solar') {
     out.events = events(flare, clock, sun);
     for (const e of out.events) out.gain += k * e.size * Math.min(e.age * 25, 1) * Math.exp(-e.age * 5);   // a quick flash that decays slowly
@@ -4584,12 +4597,15 @@ void main() { gl_Position = vec4(uRect.xy + aCorner * uRect.zw, 0.0, 1.0); }`;
 // uLook: strength, thickness, how fast the halo falls away, gradient. uUnder: where the under glow pools (x, y) and how
 // much of it. uSun: the sun in view space, and how far the flare respects it. uSig: gain, reach, k, detail (signals).
 // uMot: the motion's number, the motion clock, the seed, and how much of the motion's own structure shows.
-// uFlow: where the wind blows to (x, y), and the design's strength. uRing: the phase of each ring in flight, or -1.
+// uFlow: where the wind blows to (x, y), the design's strength, and calm. uRing: the phase of each ring in flight, or -1.
 // uEv: the eruptions in flight, each (angle, half-width or minus a loop's, age, size); size 0 is an empty slot.
 // vn: smooth noise, 0..1, that repeats every `per` along x, so it can run round the ring without a seam. The wrap is
 // taken half a step off the whole numbers: mod() of a whole multiple of `per` may come back as `per`, not 0, on
 // some graphics cards, and the ring would show a seam. The place within a cell is p - floor(p), not fract(p): the two
 // can disagree for a pixel that sits exactly on a cell's line, which draws that line. fbm: three octaves of vn.
+// Along y the noise repeats every 1080 cells. The clock runs along y, and it starts again every 3600 seconds (uMot):
+// each rate the clock is multiplied by makes 3600 seconds a whole number of 1080 cells, in every octave, so the
+// picture just after the clock starts again is the one just before. The wind's gusts run along x: 2520 cells, 40 x 63.
 //
 // Solar flare (motion 3). The corona is noise stretched along the radius and carried outward by the clock, bent by a
 // second noise so it boils: it brightens and dims the halo in patches and shortens its reach here and there. The rays
@@ -4606,15 +4622,15 @@ const FS = `#version 300 es
 precision highp float;
 uniform vec2 uCenter;
 uniform float uRadius;
-uniform vec3 uCol, uColIn, uUnder, uFlow;
-uniform vec4 uLook, uSun, uSig, uRing, uMot, uEv[6];
+uniform vec3 uCol, uColIn, uUnder;
+uniform vec4 uLook, uSun, uSig, uRing, uMot, uFlow, uEv[6];
 out vec4 o;
 float hash(vec2 p) { vec3 a = fract(p.xyx * 0.1031 + uMot.z * 0.071); a += dot(a, a.yzx + 33.33); return fract((a.x + a.y) * a.z); }
 float vn(vec2 p, float per) {
   vec2 i = floor(p), f = p - i;
   f = f * f * (3.0 - 2.0 * f);
-  float a = mod(i.x + 0.5, per) - 0.5, b = mod(i.x + 1.5, per) - 0.5;
-  return mix(mix(hash(vec2(a, i.y)), hash(vec2(b, i.y)), f.x), mix(hash(vec2(a, i.y + 1.0)), hash(vec2(b, i.y + 1.0)), f.x), f.y);
+  float a = mod(i.x + 0.5, per) - 0.5, b = mod(i.x + 1.5, per) - 0.5, c = mod(i.y + 0.5, 1080.0) - 0.5, e = mod(i.y + 1.5, 1080.0) - 0.5;
+  return mix(mix(hash(vec2(a, c)), hash(vec2(b, c)), f.x), mix(hash(vec2(a, e)), hash(vec2(b, e)), f.x), f.y);
 }
 float fbm(vec2 p, float per) {
   float s = 0.0, a = 0.5;
@@ -4629,7 +4645,7 @@ void main() {
   int m = int(uMot.x + 0.5);
   float h = max(d - 1.0, 0.0), T = uLook.y, k = uSig.z, gain = uSig.x, reach = uSig.y, tm = uMot.y;
   float ang = atan(q.x, q.y), ring = ang / 6.2832 + 0.5, add = 0.0, core = 0.0, tail = 0.0, hue = 0.0;
-  if (m == 1) gain *= 1.0 + k * uSig.w * 1.3 * (vn(vec2(ring * 9.0, tm * 2.4), 9.0) - 0.55);
+  if (m == 1) gain *= 1.0 + k * uSig.w * uFlow.w * 1.3 * (vn(vec2(ring * 9.0, tm * 2.4), 9.0) - 0.55);
   if (m == 3) {
     float S = uFlow.z * uMot.w, y = h / (0.1 + 0.5 * T), r = vn(vec2(ring * 10.0 + tm * 0.025, 0.5), 10.0), far = max(1.0 - h / (T * (1.0 + 1.8 * uSig.w)), 0.0);
     float n = fbm(vec2(ring * 48.0 + 1.6 * vn(vec2(ring * 7.0, y * 0.7 + tm * 0.3), 7.0), y - tm * 0.9), 48.0);
@@ -4664,13 +4680,13 @@ void main() {
     reach *= mix(1.0, 0.45 + 0.55 * smoothstep(-1.0, 0.3, a), uMot.w);
     gain *= 1.0 + 0.5 * uMot.w * (1.0 - smoothstep(-1.0, 0.2, a));
     tail = uMot.w * smoothstep(0.0, 0.5, a) * (1.0 - smoothstep(0.5, 1.05, abs(lat) * (1.0 + h))) * pow(max(1.0 - h / (3.0 * T), 0.0), 2.0)
-      * mix(1.0, 3.0 * s * s, uSig.w) * (1.0 + k * (vn(vec2(tm * 0.7, 9.0), 64.0) - 0.5));
+      * mix(1.0, 3.0 * s * s, uSig.w) * (1.0 + k * (vn(vec2(tm * 0.7, 9.0), 63.0) - 0.5));
   }
   float x = h / (T * reach), fade = max(1.0 - x, 0.0);
   float glow = 0.78 * fade * fade * exp(-uLook.z * x) + 0.4 * exp(-h / 0.014) + add;
   if (m == 6) for (int i = 0; i < 4; i++) {
     float p = uRing[i], e = (h - p * 1.6 * T) / (T * (0.05 + 0.2 * p));
-    if (p >= 0.0) glow += k * (1.0 - p) * (1.0 - p) * exp(-e * e);
+    if (p >= 0.0) glow += k * min(p * 24.0 * uFlow.w, 1.0) * (1.0 - p) * (1.0 - p) * exp(-e * e);
   }
   float lit = mix(1.0, mix(0.1, 1.3, smoothstep(-0.35, 0.65, dot(dir, uSun.xy))) + 0.35 * max(-uSun.z, 0.0), uSun.w);
   float under = pow(max(1.0 - max(length(q - uUnder.xy * (0.1 + 0.3 * T)) - 0.92, 0.0) / (T * 1.8 + 0.06), 0.0), 2.5) * uUnder.z
@@ -4751,7 +4767,7 @@ function init(ctx) {
       set('uUnder', ux, uy, sw.under); set('uSun', sun[0], sun[1], sun[2], sw.sun);
       set('uSig', sig.gain, sig.reach, sig.k, sig.detail);
       set('uMot', sig.motion, now.clock % 3600, f.seed, now.shape);   // the shader's clock stays small, so its noise stays fine
-      set('uFlow', sig.wind[0], sig.wind[1], f.strength);
+      set('uFlow', sig.wind[0], sig.wind[1], f.strength, sig.calm);
       set('uRing', ...[0, 1, 2, 3].map(i => (i < sig.rings.length ? sig.rings[i] : -1)));
       const ev = new Float32Array(24);
       sig.events.forEach((e, i) => ev.set([e.angle, e.kind ? -e.width : e.width, e.age, e.size * sig.w], i * 4));
