@@ -4542,15 +4542,120 @@ function signals(flare, clock, w, sun) {
   return out;
 }
 
-// The farthest the flare can draw, in radii beyond the edge: the quad is sized from it.
-function extent(flare) {
+// The farthest the flare can draw, in radii beyond the edge: the quad is sized from it. under: whether the under glow
+// shows (the design's word, unless given: it is still fading out for a moment after it is switched off).
+function extent(flare, under) {
   const T = flare.thickness, m = flare.motion;
   let far = T * (m === 'flicker' ? 1.1 : m === 'breathe' ? 1.05 + 0.5 * flare.strength : m === 'solar' ? 1 + 1.8 * flare.detail : m === 'aurora' ? 2.2 : m === 'wind' ? 3 : m === 'pulse' ? 1.75 : 1);
   if (m === 'solar' && flare.eruptions > 0) far = Math.max(far, (0.1 + 0.5 * flare.eruptionSize) * 1.6);   // a jet's head travels on past its peak
-  return flare.underGlow ? Math.max(far, 0.08 + 2.1 * T) : far;
+  if (under === undefined ? flare.underGlow : under) far = Math.max(far, 0.08 + 2.1 * T);
+  return Math.max(far, 0.1);                                         // the rim line is a tenth of a radius at its longest
 }
 
-function init() { return {}; }
+/* ------------------------------------------------------------------ *
+ * Field: the shader. q is a pixel's place in globe radii from the center,
+ * d its distance, h its height above the edge, x that height in halo
+ * thicknesses. The glow is Atmosphere's recipe without its fade-in
+ * towards the edge: a halo plus a tight line at the rim, lit by the sun
+ * as far as the flare respects it, and a pool of light below.
+ * The edge mask is one minus the coverage the surface shader gives the
+ * disc's own edge, so the two meet along one antialiased ring. It is
+ * applied once, last, to everything: nothing is added after it.
+ * ------------------------------------------------------------------ */
+const VS = `#version 300 es
+layout(location = 0) in vec2 aCorner;
+uniform vec4 uRect;
+void main() { gl_Position = vec4(uRect.xy + aCorner * uRect.zw, 0.0, 1.0); }`;
+// uLook: strength, thickness, how fast the halo falls away, gradient. uUnder: where the under glow pools (x, y) and how
+// much of it. uSun: the sun in view space, and how far the flare respects it. uSig: gain, reach, k, detail (signals).
+const FS = `#version 300 es
+precision highp float;
+uniform vec2 uCenter;
+uniform float uRadius;
+uniform vec3 uCol, uColIn, uUnder;
+uniform vec4 uLook, uSun, uSig;
+out vec4 o;
+void main() {
+  vec2 q = (gl_FragCoord.xy - uCenter) / uRadius;
+  float d = length(q), mask = clamp((d - 1.0) * uRadius + 0.5, 0.0, 1.0);
+  if (mask <= 0.0) { o = vec4(0.0); return; }
+  vec2 dir = q / d;
+  float h = max(d - 1.0, 0.0), T = uLook.y, x = h / (T * uSig.y), fade = max(1.0 - x, 0.0);
+  float glow = 0.78 * fade * fade * exp(-uLook.z * x) + 0.4 * exp(-h / 0.014);
+  float lit = mix(1.0, mix(0.1, 1.3, smoothstep(-0.35, 0.65, dot(dir, uSun.xy))) + 0.35 * max(-uSun.z, 0.0), uSun.w);
+  float under = pow(max(1.0 - max(length(q - uUnder.xy * (0.1 + 0.3 * T)) - 0.92, 0.0) / (T * 1.8 + 0.06), 0.0), 2.5) * uUnder.z
+    * mix(1.0, 0.25 + 0.75 * smoothstep(-0.6, 0.4, dot(dir, uUnder.xy)), uSun.w);
+  float a = clamp(uLook.x * (glow * lit * uSig.x + under), 0.0, 1.0);
+  vec3 c = mix(uCol, uColIn, uLook.w * (1.0 - smoothstep(0.0, 0.35, x)));
+  float grain = (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0 * smoothstep(0.0, 0.004, a);
+  o = vec4(c * a + grain, a) * mask;
+}`;
+const UNIFORMS = ['uRect', 'uCenter', 'uRadius', 'uCol', 'uColIn', 'uLook', 'uUnder', 'uSun', 'uSig'];
+// Seconds each switch takes to ease: the whole flare, its gradient, its under glow, how far it respects the sun.
+const EASE = { on: 0.45, grad: 0.3, under: 0.4, sun: 0.4 };
+
+/* ------------------------------------------------------------------ *
+ * Running
+ * ------------------------------------------------------------------ */
+function init(ctx) {
+  const gl = ctx.gl, sw = {}, u = {};
+  let prog = null, failed = false, first = true;
+  // Moves every switch towards what the design asks (at once on the first call, and for a visitor who asks for
+  // reduced motion). True when one moved, so the frame in which it arrives is drawn too.
+  function ease(dt) {
+    const c = ctx.config(), f = c.flare, now = first || ctx.state().still, to = { on: f.enabled, grad: f.gradient, under: f.underGlow, sun: f.respectSun && c.light.enabled };
+    let busy = false;
+    for (const k in EASE) { const was = sw[k]; sw[k] = ramp(was || 0, to[k] ? 1 : 0, dt, now ? 0 : EASE[k]); if (sw[k] !== was) busy = true; }
+    first = false;
+    return busy;
+  }
+  // The program is built the first time the flare is drawn. If it does not build, the flare is off for this globe,
+  // and the console says so once.
+  function build() {
+    try {
+      const make = (type, src) => { const sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh); return sh; };
+      const vs = make(gl.VERTEX_SHADER, VS), fs = make(gl.FRAGMENT_SHADER, FS), p = gl.createProgram();
+      gl.attachShader(p, vs); gl.attachShader(p, fs); gl.linkProgram(p);
+      const why = gl.getProgramParameter(p, gl.LINK_STATUS) ? '' : gl.getShaderInfoLog(fs) || gl.getShaderInfoLog(vs) || gl.getProgramInfoLog(p) || 'no log';
+      gl.deleteShader(vs); gl.deleteShader(fs);
+      if (why) { gl.deleteProgram(p); throw new Error(why); }
+      prog = p;
+      for (const n of UNIFORMS) u[n] = gl.getUniformLocation(p, n);
+    } catch (err) {
+      failed = true;
+      if (!gl.isContextLost()) console.error('Globe module "flare" could not build its shader, so this globe goes without its flare:', err);
+    }
+    return !!prog;
+  }
+  ease(0);
+  return {
+    frame(dt) { return ease(dt); },
+    // Under the globe, over the atmosphere: one quad around all the flare can reach, clipped to the canvas. The engine
+    // has its unit quad bound and blends "over"; this changes the program in use and nothing else.
+    under() {
+      const c = ctx.config(), f = c.flare, s = ctx.state();
+      if (failed || !(sw.on > 0 && f.intensity > 0) || (!prog && !build())) return;
+      const far = s.R * (1 + extent(f, sw.under > 0)) + 2, x0 = Math.max(s.cx - far, 0), x1 = Math.min(s.cx + far, s.W), y0 = Math.max(s.cy - far, 0), y1 = Math.min(s.cy + far, s.H);
+      if (x1 <= x0 || y1 <= y0) return;
+      const sun = s.sunView, sig = signals(f, 0, 0, sw.sun > 0 ? sun : null), set = (n, ...v) => gl['uniform' + v.length + 'f'](u[n], ...v);
+      // the under glow pools straight down, or towards the sun as far as the flare respects it (as Atmosphere's does)
+      let ux = sun[0] * sw.sun, uy = sw.sun - 1 + sun[1] * sw.sun;
+      const ul = Math.hypot(ux, uy);
+      if (ul < 0.05) { ux = 0; uy = -1; } else { ux /= ul; uy /= ul; }
+      gl.useProgram(prog);
+      set('uRect', (x0 + x1) / s.W - 1, (y0 + y1) / s.H - 1, (x1 - x0) / s.W, (y1 - y0) / s.H);
+      set('uCenter', s.cx, s.cy); set('uRadius', s.R);
+      set('uCol', ...ctx.color('flare')); set('uColIn', ...ctx.color('flareInner'));
+      set('uLook', f.intensity * sw.on, f.thickness, 9 - 7.8 * f.softness, sw.grad);
+      set('uUnder', ux, uy, sw.under); set('uSun', sun[0], sun[1], sun[2], sw.sun);
+      set('uSig', sig.gain, sig.reach, sig.k, sig.detail);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    },
+    restore() { prog = null; failed = false; },                      // the program went with the old context
+    // The engine cannot delete a module's program, and a canvas the page lent keeps its context.
+    destroy() { if (prog && !gl.isContextLost()) gl.deleteProgram(prog); prog = null; }
+  };
+}
 
 G.flare = { MOTIONS: MOTIONS, util: { signals: signals, events: events, extent: extent, ramp: ramp } };
 G.use({ name: 'flare', init: init });
