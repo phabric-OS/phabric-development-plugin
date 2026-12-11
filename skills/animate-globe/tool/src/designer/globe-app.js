@@ -37,19 +37,19 @@ const ICON = {
 
 /* ---------- themes: each one sets every color ---------- */
 const COLOR_KEYS = Object.keys(DEF.colors);
-// background, ocean, dots, fill, outline, grid, markers, arcStart, arcEnd, glow, glowInner, light, cityLights
+// background, ocean, dots, fill, outline, grid, markers, arcStart, arcEnd, glow, glowInner, light, cityLights, flare, flareInner
 const theme = (id, name, list) => { const colors = {}; COLOR_KEYS.forEach((k, i) => { colors[k] = list[i]; }); return { id: id, name: name, colors: colors }; };
 const THEMES = [
-  theme('mono', 'Mono', ['#0A0A0A', '#000000', '#FFFFFF', '#333333', '#FFFFFF', '#616161', '#00E5FF', '#FFFFFF', '#00E5FF', '#8FB8FF', '#FFFFFF', '#FFF1DC', '#FFD9A0']),
-  theme('cyber', 'Cyber Cyan', ['#03090C', '#020608', '#5CF2FF', '#0C3A44', '#00E5FF', '#134A55', '#FF3D9A', '#00E5FF', '#FF3D9A', '#00D8FF', '#B8F8FF', '#D6FBFF', '#FFE08A']),
-  theme('sunset', 'Sunset', ['#140A12', '#1B0E1C', '#FFB38A', '#5A2440', '#FF8A5C', '#4A2A44', '#FFD166', '#FF5E7E', '#FFD166', '#FF7A59', '#FFD9A8', '#FFD2A6', '#FFE3A3']),
-  theme('aurora', 'Aurora', ['#050B10', '#04090D', '#7CFFCB', '#123B3A', '#5EEAD4', '#1D3B46', '#C084FC', '#5EEAD4', '#C084FC', '#34F5C5', '#A78BFA', '#E3FFF4', '#FFE29A']),
-  theme('blueprint', 'Blueprint', ['#0B2545', '#0D2B52', '#DCEBFF', '#1B4A86', '#FFFFFF', '#3E6CA8', '#FFD23F', '#FFFFFF', '#FFD23F', '#7FB2FF', '#FFFFFF', '#FFFFFF', '#FFE7A0']),
-  theme('ember', 'Ember', ['#0C0605', '#080403', '#FF9A5C', '#4A1A0E', '#FF6B35', '#3A1D14', '#FFE08A', '#FF4D2E', '#FFC857', '#FF5A1F', '#FFC98A', '#FFC08A', '#FFD27A']),
-  theme('ice', 'Ice', ['#E9F1F7', '#F6FAFD', '#4F7FA3', '#C6DAE9', '#2B5878', '#B1C9DC', '#0A84FF', '#2B5878', '#0A84FF', '#8CCBFF', '#FFFFFF', '#FFFFFF', '#FFB454']),
-  theme('paper', 'Paper', ['#F1EEE6', '#F8F6F0', '#15151A', '#DCD7CA', '#15151A', '#C2BCAD', '#1F4FD8', '#15151A', '#1F4FD8', '#B9B2A0', '#7C745F', '#FFFFFF', '#FFB347']),
-  theme('orbit', 'Orbit', ['#07060F', '#0A0918', '#C9C2FF', '#2A2560', '#8E7CFF', '#2B2850', '#FFC65C', '#8E7CFF', '#FFC65C', '#7A6BFF', '#D6CFFF', '#F1EEFF', '#FFD58A']),
-  theme('noir', 'Noir Gold', ['#0B0A08', '#070605', '#E8D5A8', '#3A2F1A', '#D4AF6A', '#3B3427', '#FFFFFF', '#D4AF6A', '#FFFFFF', '#D4AF6A', '#FFF0CC', '#FFE9C2', '#FFD890'])
+  theme('mono', 'Mono', ['#0A0A0A', '#000000', '#FFFFFF', '#333333', '#FFFFFF', '#616161', '#00E5FF', '#FFFFFF', '#00E5FF', '#8FB8FF', '#FFFFFF', '#FFF1DC', '#FFD9A0', '#FFB45C', '#FFF1D6']),
+  theme('cyber', 'Cyber Cyan', ['#03090C', '#020608', '#5CF2FF', '#0C3A44', '#00E5FF', '#134A55', '#FF3D9A', '#00E5FF', '#FF3D9A', '#00D8FF', '#B8F8FF', '#D6FBFF', '#FFE08A', '#00E5FF', '#D6FBFF']),
+  theme('sunset', 'Sunset', ['#140A12', '#1B0E1C', '#FFB38A', '#5A2440', '#FF8A5C', '#4A2A44', '#FFD166', '#FF5E7E', '#FFD166', '#FF7A59', '#FFD9A8', '#FFD2A6', '#FFE3A3', '#FF8A5C', '#FFE3A3']),
+  theme('aurora', 'Aurora', ['#050B10', '#04090D', '#7CFFCB', '#123B3A', '#5EEAD4', '#1D3B46', '#C084FC', '#5EEAD4', '#C084FC', '#34F5C5', '#A78BFA', '#E3FFF4', '#FFE29A', '#34F5C5', '#C084FC']),
+  theme('blueprint', 'Blueprint', ['#0B2545', '#0D2B52', '#DCEBFF', '#1B4A86', '#FFFFFF', '#3E6CA8', '#FFD23F', '#FFFFFF', '#FFD23F', '#7FB2FF', '#FFFFFF', '#FFFFFF', '#FFE7A0', '#7FB2FF', '#FFFFFF']),
+  theme('ember', 'Ember', ['#0C0605', '#080403', '#FF9A5C', '#4A1A0E', '#FF6B35', '#3A1D14', '#FFE08A', '#FF4D2E', '#FFC857', '#FF5A1F', '#FFC98A', '#FFC08A', '#FFD27A', '#FF5A1F', '#FFD27A']),
+  theme('ice', 'Ice', ['#E9F1F7', '#F6FAFD', '#4F7FA3', '#C6DAE9', '#2B5878', '#B1C9DC', '#0A84FF', '#2B5878', '#0A84FF', '#8CCBFF', '#FFFFFF', '#FFFFFF', '#FFB454', '#8CCBFF', '#0A84FF']),
+  theme('paper', 'Paper', ['#F1EEE6', '#F8F6F0', '#15151A', '#DCD7CA', '#15151A', '#C2BCAD', '#1F4FD8', '#15151A', '#1F4FD8', '#B9B2A0', '#7C745F', '#FFFFFF', '#FFB347', '#FFB347', '#D9601A']),
+  theme('orbit', 'Orbit', ['#07060F', '#0A0918', '#C9C2FF', '#2A2560', '#8E7CFF', '#2B2850', '#FFC65C', '#8E7CFF', '#FFC65C', '#7A6BFF', '#D6CFFF', '#F1EEFF', '#FFD58A', '#8E7CFF', '#FFD58A']),
+  theme('noir', 'Noir Gold', ['#0B0A08', '#070605', '#E8D5A8', '#3A2F1A', '#D4AF6A', '#3B3427', '#FFFFFF', '#D4AF6A', '#FFFFFF', '#D4AF6A', '#FFF0CC', '#FFE9C2', '#FFD890', '#D4AF6A', '#FFF0CC'])
 ];
 const userThemes = [];                                             // "Save theme" keeps them here until the page closes
 const allThemes = () => THEMES.concat(userThemes);

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadBlock } from './load.mjs';
+import vm from 'node:vm';
+import { loadBlock, blockText } from './load.mjs';
 const G = loadBlock('globe-engine', 'AnimatedGlobe');
 
 test('engine loads without a DOM', () => {
@@ -219,4 +220,31 @@ test('a draw keyframe survives sanitize', () => {
   assert.deepEqual(plainOf(c.timeline.keyframes[0].from), { amount: 0, style: 'spiral' });
   assert.deepEqual(plainOf(c.timeline.keyframes[0].to), { amount: 'design', style: 'spiral' });
   assert.ok(G.ENUMS['timeline.keyframes.type'].includes('draw'));
+});
+test('flare: defaults, clamps and the motion list', () => {
+  assert.deepEqual(plainOf(G.sanitize({}).flare), { enabled: false, intensity: 1, thickness: 0.3, softness: 0.5, gradient: false, underGlow: false, respectSun: true,
+    motion: 'flicker', speed: 1, strength: 0.5, detail: 0.5, eruptions: 0.4, eruptionSize: 0.5, angle: 90, seed: 1 });
+  assert.deepEqual([G.sanitize({}).colors.flare, G.sanitize({}).colors.flareInner], ['#FFB45C', '#FFF1D6']);
+  assert.deepEqual(Object.keys(G.DEFAULT_CONFIG.colors).slice(-2), ['flare', 'flareInner'], 'last, so the thirteen older colors keep their places');
+  assert.deepEqual([...G.ENUMS['flare.motion']], ['none', 'flicker', 'breathe', 'solar', 'aurora', 'wind', 'pulse']);
+  const notes = [], f = G.sanitize({ flare: { intensity: 9, thickness: 0, speed: 0, strength: 2, angle: 400, seed: 3.6, motion: 'storm', enabled: 'yes' } }, notes).flare;
+  assert.deepEqual([f.intensity, f.thickness, f.speed, f.strength, f.angle, f.seed, f.motion, f.enabled], [2, 0.02, 0.1, 1, 360, 4, 'flicker', false]);
+  assert.ok(notes.some(n => /flare\.motion/.test(n)) && notes.some(n => /flare\.enabled/.test(n)), notes.join(' | '));
+  for (const k of ['intensity', 'thickness', 'softness', 'speed', 'strength', 'detail', 'eruptions', 'eruptionSize', 'angle', 'seed']) assert.ok(G.RANGES['flare.' + k], k);
+});
+test('a flare keyframe survives sanitize', () => {
+  const notes = [], c = G.sanitize({ timeline: { keyframes: [{ type: 'flare', dur: 2, from: { intensity: { rel: 0 } }, to: { intensity: 'design' } }] } }, notes);
+  assert.deepEqual(notes, []);
+  assert.equal(c.timeline.keyframes[0].type, 'flare');
+  assert.deepEqual(plainOf(c.timeline.keyframes[0].from), { intensity: { rel: 0 } });
+});
+test('a design with the flare on and no flare module says so once', () => {
+  const said = [], c = vm.createContext({ console: { info: m => said.push(m), error: console.error, log: console.log } });
+  c.window = c;
+  vm.runInContext(blockText('globe-engine'), c);
+  const H = c.AnimatedGlobe;
+  assert.throws(() => H.create(null, {}), /container/);
+  assert.deepEqual(said, [], 'flare off: nothing to say');
+  for (let i = 0; i < 2; i++) assert.throws(() => H.create(null, { flare: { enabled: true } }), /container/);
+  assert.deepEqual(said, ["The flare module isn't loaded, so this globe goes without its flare."]);
 });
